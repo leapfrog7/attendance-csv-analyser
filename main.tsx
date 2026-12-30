@@ -1,3 +1,10 @@
+import {
+  CalendarCheck2,
+  LogOut,
+  CircleCheck,
+  Clock3,
+  Timer,
+} from "lucide-react";
 import React, { useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -17,7 +24,9 @@ import {
 } from "./analysis";
 import type { Row, Source } from "./analysis";
 import type { Drill } from "./ComparisonView";
-import { Charts } from "./charts";
+const Charts = React.lazy(() =>
+  import("./charts").then((module) => ({ default: module.Charts })),
+);
 import "./style.css";
 
 const clean = {
@@ -158,16 +167,14 @@ function App() {
       kind: "days" as const,
       den: true,
     })),
-    ...(!rules.earlier
-      ? [
-          {
-            title: "Departures before " + clock(rules.departure),
-            test: (r: Row) =>
-              r.departure !== null && r.departure < rules.departure,
-            kind: "days" as const,
-          },
-        ]
-      : []),
+    {
+      title:
+        (rules.earlier ? "Departures after " : "Departures before ") +
+        clock(rules.departure),
+      test: (r: Row) => (rules.earlier ? r.laterDeparture : r.earlyDeparture),
+      kind: "days",
+      den: true,
+    },
     { title: "Absent", test: (r) => r.absent, kind: "days" },
     { title: "Holiday / weekend", test: (r) => r.holiday, kind: "days" },
     ...(["stay", "arrival", "departure"] as const).map((field) => ({
@@ -194,6 +201,10 @@ function App() {
           (!drill.to || r.date <= drill.to) &&
           (!drill.file || r.sources.includes(drill.file)) &&
           (!drill.employee || r.identity === drill.employee) &&
+          (!drill.departure ||
+            (drill.departure === "before"
+              ? r.earlyDeparture
+              : r.laterDeparture)) &&
           (!drill.condition || r.tags.includes(drill.condition)))),
   );
   function sortValue(r: Row) {
@@ -218,6 +229,19 @@ function App() {
   const p = Math.min(page, Math.max(0, Math.ceil(detail.length / 50) - 1)),
     summary = groups(base);
   const metric = (c: (typeof cards)[number]) => {
+    const early = c.title.startsWith("Departures before"),
+      positive = c.title.startsWith("Departures after");
+    const Icon = early
+      ? LogOut
+      : positive
+        ? CircleCheck
+        : c.title === "Recorded attendance"
+          ? CalendarCheck2
+          : c.title === "Late arrival"
+            ? Clock3
+            : c.title === "Short stay"
+              ? Timer
+              : null;
     const subset = base.filter(c.test),
       n = c.kind === "days" ? dayCount(subset) : subset.length,
       den = dayCount(base.filter((r) => r.valid));
@@ -227,11 +251,19 @@ function App() {
         aria-pressed={f.card === c.title}
         className={
           "text-left rounded px-3 py-2 hover:bg-slate-50 " +
+          (early
+            ? "bg-amber-50 text-amber-950 "
+            : positive
+              ? "text-teal-800 "
+              : "") +
           (f.card === c.title ? "ring-2 ring-teal-700" : "")
         }
         onClick={() => showRecords({ card: f.card === c.title ? "" : c.title })}
       >
-        <span className="block text-xs text-slate-600">{c.title}</span>
+        <span className="flex items-center gap-1.5 text-xs">
+          {Icon && <Icon size={15} aria-hidden />}
+          {c.title}
+        </span>
         <b className="text-xl tabular-nums">
           {c.field
             ? clock(n ? subset.reduce((a, r) => a + r[c.field!]!, 0) / n : null)
@@ -267,7 +299,7 @@ function App() {
       <header className="bg-slate-900 text-white">
         <div className="max-w-6xl mx-auto flex items-center gap-3 px-6 py-5">
           <span aria-hidden className="bg-teal-600 rounded p-2 text-xl">
-            ▦
+            <CalendarCheck2 size={22} />
           </span>
           <h1 className="text-2xl">Attendance CSV Analyser</h1>
           <span className="ml-auto text-xs text-teal-200">
@@ -551,26 +583,30 @@ function App() {
                   Percentages use {dayCount(base.filter((r) => r.valid))}{" "}
                   employee-days with recorded attendance in this selection.
                 </p>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                  {cards.slice(1, 5).map(metric)}
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                  {cards.slice(1, 6).map(metric)}
                 </div>
                 <details className="mt-3 border-t border-slate-200 pt-2">
                   <summary className="text-sm text-slate-600">
                     More statistics
                   </summary>
                   <div className="grid grid-cols-2 md:grid-cols-4">
-                    {[cards[0], ...cards.slice(5)].map(metric)}
+                    {[cards[0], ...cards.slice(6)].map(metric)}
                   </div>
                 </details>
               </section>
               {base.length > 0 && (
                 <>
-                  <Charts
-                    rows={base}
-                    rules={rules}
-                    sources={chartSources}
-                    select={openChart}
-                  />
+                  <React.Suspense
+                    fallback={<p role="status">Loading charts…</p>}
+                  >
+                    <Charts
+                      rows={base}
+                      rules={rules}
+                      sources={chartSources}
+                      select={openChart}
+                    />
+                  </React.Suspense>
                   <details className="panel">
                     <summary className="font-semibold">
                       Employee and month summary
@@ -736,10 +772,19 @@ function App() {
                                 <span
                                   key={t}
                                   className={
-                                    "chip " + colors[conditions.indexOf(t)]
+                                    "chip " +
+                                    (t === conditions[1]
+                                      ? r.earlyDeparture
+                                        ? "bg-amber-100 text-amber-950"
+                                        : "bg-teal-50 text-teal-800"
+                                      : colors[conditions.indexOf(t)])
                                   }
                                 >
-                                  {t}
+                                  {t === conditions[1]
+                                    ? r.earlyDeparture
+                                      ? "Early departure"
+                                      : "After cutoff"
+                                    : t}
                                 </span>
                               ))}
                               {[

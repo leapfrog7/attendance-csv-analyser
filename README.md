@@ -17,7 +17,7 @@ Open the local URL printed by Vite. Use `npm test` for analysis tests, `npm run 
 
 - Give files the same employee label to consolidate overlapping months. Labels ignore case and surrounding spaces. Unlabelled files each form a separate identity.
 - Identical attendance fields within one identity are counted once. The export serial number is excluded from that comparison. Repeated records show a copy count and source files. Differing records for the same employee and date stay visible with a conflict flag.
-- The defaults flag arrival at or after 10:00:00, departure later than 17:30:00, and reported stay below 08:30:00. Threshold controls apply when you leave the field. The overview also shows departures before the threshold.
+- The defaults flag arrival at or after 10:00:00, departure earlier than 17:30:00, and reported stay below 08:30:00. Threshold controls apply when you leave the field. The overview also shows later departures as a positive measure. Exactly at the threshold counts toward neither directional total.
 - Day counts use distinct employee and date pairs. A day with any valid arrival, departure or stay enters the attendance denominator. Each condition uses its own available field. Conflicting records can contribute different conditions on the same day. Averages use available values across consolidated records.
 - Reported stay takes precedence. A difference greater than 60 seconds from the timestamp interval raises a discrepancy. The analysis uses calendar and clock fields directly across midnight, independent of the browser timezone.
 - Source notices identify rejected row widths and invalid fields. Expand a table record to inspect the source values. Select overview cards, charts or dates to narrow the table.
@@ -27,10 +27,12 @@ All automated test fixtures are synthetic. Keep real attendance CSV files outsid
 
 ## Dashboard views
 
-Overview shows the four primary measures, the arrival calendar, and a daily timing chart. The calendar highlights a date when any recorded arrival reaches the configured cutoff (10:00 AM by default). Departures and stay duration have independent measures. Switch Daily timing between arrival, out time and reported stay to compare daily averages with the active threshold. Choose a date, chart mark or metric to open its records. Additional statistics and settings expand on demand. Export tools are in Records.
+Overview shows the primary attendance measures, the arrival calendar, and a daily timing chart. The calendar highlights a date when any recorded arrival reaches the configured cutoff (10:00 AM by default). Departures and stay duration have independent measures. Switch Daily timing between arrival, out time and reported stay to compare daily averages with the active threshold. Choose a date, chart mark or metric to open its records. Additional statistics and settings expand on demand. Export tools are in Records.
 
 ### Comparing attendance
 
 With one CSV, the comparison opens in Monday–Sunday weeks. With multiple files, Automatic uses months for up to six calendar months of coverage, quarters for seven to 24, and years beyond that. Choose a different grouping or compare employees or files directly. Source-file comparisons include a shared record in each contributing file. Period and employee comparisons count each employee-day once per measure.
 
 Range presets use the latest filtered record date as their endpoint. Last three months includes that month and its two preceding calendar months. Each bar shows the percentage and count of employee-days meeting a condition among those with the relevant field. A dash indicates missing coverage. Select a nonzero bar to inspect its records and use Overview to return to the comparison.
+
+The comparison opens on early departures. Switch to later departures, late arrivals or short stays to compare the same groups on a fixed scale. Recharts and Lucide are bundled with the application. The daily out-time plot uses amber below the cutoff, grey at the cutoff and teal above it.

@@ -112,7 +112,7 @@ export const defaults = {
   arrival: 36000,
   departure: 63000,
   stay: 30600,
-  earlier: false,
+  earlier: true,
 };
 export type Rules = typeof defaults;
 export function consolidate(files: Source[]) {
@@ -174,6 +174,8 @@ export function analyse(rows: ReturnType<typeof consolidate>, rules: Rules) {
     if (r.stay !== null && r.stay < rules.stay) tags.push(conditions[2]);
     return {
       ...r,
+      earlyDeparture: r.departure !== null && r.departure < rules.departure,
+      laterDeparture: r.departure !== null && r.departure > rules.departure,
       tags,
       valid,
       absent,

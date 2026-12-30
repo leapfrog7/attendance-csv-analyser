@@ -94,19 +94,25 @@ export function compareAttendance(
         if (r.date < from) from = r.date;
         if (r.date > to) to = r.date;
       }
-      const metrics = (["arrival", "departure", "stay"] as const).map(
-        (field, i) => {
-          const eligible = dayCount(rs.filter((r) => r[field] !== null));
-          const matched = dayCount(
-            rs.filter((r) => r.tags.includes(conditions[i])),
-          );
-          return {
-            eligible,
-            matched,
-            percent: eligible ? (100 * matched) / eligible : null,
-          };
-        },
-      );
+      const metrics = (
+        ["arrival", "departure", "stay", "departure"] as const
+      ).map((field, i) => {
+        const eligible = dayCount(rs.filter((r) => r[field] !== null));
+        const matched = dayCount(
+          rs.filter((r) =>
+            i === 1
+              ? r.earlyDeparture
+              : i === 3
+                ? r.laterDeparture
+                : r.tags.includes(conditions[i]),
+          ),
+        );
+        return {
+          eligible,
+          matched,
+          percent: eligible ? (100 * matched) / eligible : null,
+        };
+      });
       return { key, label, from, to, metrics };
     })
     .sort((a, b) =>

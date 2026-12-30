@@ -44,7 +44,10 @@ test("threshold boundaries and overlapping independent conditions", () => {
   before[14] = "08:29:59";
   const [a, b] = result([raw, before]);
   assert.deepEqual(a.tags, ["Late arrival"]);
-  assert.deepEqual(b.tags, ["Departure", "Short stay"]);
+  assert.deepEqual(b.tags, ["Short stay"]);
+  assert.equal(b.laterDeparture, true);
+  assert.equal(a.earlyDeparture, false);
+  assert.equal(a.laterDeparture, false);
   assert.equal(b.shortfall, 1);
   before[9] = "01-12-2026 17:29:59";
   assert.ok(
@@ -235,4 +238,34 @@ test("comparison windows cross years and rates exclude missing measurements and 
       .metrics[0].percent,
     null,
   );
+});
+
+test("departure charts distinguish strict early and positive later values independently of the filter", () => {
+  const values = ["17:29:59", "17:30:00", "17:30:01", "-"];
+  const source = file(
+    values.map((v, i) => {
+      const row = [...raw];
+      row[1] = "0" + (i + 1) + "-12-2026";
+      row[9] = v === "-" ? v : row[1] + " " + v;
+      return row;
+    }),
+  );
+  for (const earlier of [true, false]) {
+    const rows = analyse(consolidate([source]), { ...defaults, earlier });
+    assert.deepEqual(
+      rows.map((r) => r.tags.includes("Departure")),
+      earlier ? [true, false, false, false] : [false, false, true, false],
+    );
+    const report = compareAttendance(
+      rows,
+      new Map([["a", "A"]]),
+      "all",
+      "month",
+      "period",
+    )!;
+    for (const i of [1, 3]) {
+      assert.equal(report.groups[0].metrics[i].matched, 1);
+      assert.equal(report.groups[0].metrics[i].eligible, 3);
+    }
+  }
 });

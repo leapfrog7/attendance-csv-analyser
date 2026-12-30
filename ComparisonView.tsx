@@ -1,3 +1,19 @@
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+import {
+  ChartColumnIncreasing,
+  LogOut,
+  CircleCheck,
+  Clock3,
+  Timer,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { compareAttendance } from "./comparison";
 import type { Split, Unit, Window } from "./comparison";
@@ -9,6 +25,7 @@ export type Drill = {
   file?: string;
   employee?: string;
   condition?: string;
+  departure?: "before" | "after";
   label: string;
 };
 const periodNames = {
@@ -17,7 +34,8 @@ const periodNames = {
   quarter: "Quarterly",
   year: "Yearly",
 };
-const shades = ["bg-amber-600", "bg-sky-700", "bg-teal-700"];
+const tones = ["#76699c", "#ba702a", "#56758d", "#267969"];
+const icons = [Clock3, LogOut, Timer, CircleCheck];
 export function Comparison({
   rows,
   sources,
@@ -29,6 +47,7 @@ export function Comparison({
   rules: Rules;
   select: (d: Drill) => void;
 }) {
+  const [measure, setMeasure] = useState(1);
   const [range, setRange] = useState<Window>("all"),
     [unit, setUnit] = useState<Unit | "auto">("auto"),
     [split, setSplit] = useState<Split>("period");
@@ -44,16 +63,48 @@ export function Comparison({
   if (!report) return null;
   const labels = [
     "Late arrivals",
-    "Departures " +
-      (rules.earlier ? "before " : "after ") +
-      clock(rules.departure),
+    "Early departures",
     "Short stays",
+    "Later departures",
   ];
+  const cut = clock(rules.departure);
+  const descriptions = [
+    "Arrivals at or after " + clock(rules.arrival),
+    "Out time before " + cut,
+    "Reported stay below " + clock(rules.stay),
+    "Out time after " + cut,
+  ];
+  const data = report.groups.map((g) => ({ ...g, ...g.metrics[measure] }));
+  const open = (g: (typeof data)[number]) => {
+    if (!g.matched) return;
+    select({
+      from: g.from,
+      to: g.to,
+      ...(measure === 1
+        ? { departure: "before" as const }
+        : measure === 3
+          ? { departure: "after" as const }
+          : { condition: conditions[measure] }),
+      ...(dimension === "employee"
+        ? { employee: g.key }
+        : dimension === "file"
+          ? { file: g.key }
+          : {}),
+      label: g.label + " · " + labels[measure],
+    });
+  };
   return (
     <section className="panel min-w-0" aria-label="Attendance comparison">
       <div className="flex flex-wrap gap-4 items-start justify-between">
         <div>
-          <h2>Attendance comparison</h2>
+          <h2 className="flex items-center gap-2">
+            <ChartColumnIncreasing
+              size={19}
+              className="text-slate-500"
+              aria-hidden
+            />
+            Attendance comparison
+          </h2>
           <p className="text-sm text-slate-600">
             {report.from} – {report.to}
           </p>
@@ -104,79 +155,150 @@ export function Comparison({
           </label>
         </div>
       </div>
-      <div className="my-4 flex flex-wrap gap-x-5 gap-y-1 text-xs">
-        {labels.map((l, i) => (
-          <span key={l} className="inline-flex items-center gap-2">
-            <i aria-hidden className={"size-2 rounded-full " + shades[i]} />
-            {l}
-          </span>
-        ))}
+
+      <div
+        className="mt-5 flex flex-wrap gap-1"
+        aria-label="Comparison measure"
+      >
+        {[1, 3, 0, 2].map((i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              key={i}
+              aria-pressed={measure === i}
+              onClick={() => setMeasure(i)}
+              className={
+                "inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-sm " +
+                (measure === i
+                  ? "bg-slate-100 font-semibold"
+                  : "text-slate-600 hover:bg-slate-50")
+              }
+            >
+              <Icon aria-hidden size={15} color={tones[i]} />
+              {labels[i]}
+            </button>
+          );
+        })}
       </div>
-      <div className="max-h-[28rem] overflow-auto divide-y divide-slate-100 border-y border-slate-200">
-        {report.groups.map((g) => (
-          <div
-            key={g.key}
-            className="grid gap-2 py-3 sm:grid-cols-[minmax(8rem,1fr)_3fr] sm:items-center"
-          >
-            <h3 className="break-words">{g.label}</h3>
-            <div className="space-y-1">
-              {g.metrics.map((m, i) => {
-                const name =
-                  g.label +
-                  " · " +
-                  labels[i] +
-                  " · " +
-                  m.matched +
-                  " of " +
-                  m.eligible +
-                  " eligible employee-days";
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    aria-label={name}
-                    title={name}
-                    disabled={!m.matched}
-                    onClick={() =>
-                      select({
-                        from: g.from,
-                        to: g.to,
-                        condition: conditions[i],
-                        ...(dimension === "employee"
-                          ? { employee: g.key }
-                          : dimension === "file"
-                            ? { file: g.key }
-                            : {}),
-                        label: g.label + " · " + labels[i],
-                      })
-                    }
-                    className="flex w-full items-center gap-3 text-left text-xs disabled:!opacity-100 enabled:hover:bg-slate-50"
-                  >
-                    <span className="flex-1 rounded-sm bg-slate-100 h-2 overflow-hidden">
-                      <span
-                        className={
-                          "comparison-bar block h-full rounded-sm " + shades[i]
-                        }
-                        style={{ width: (m.percent ?? 0) + "%" }}
-                      />
-                    </span>
-                    <span className="w-12 text-right tabular-nums font-medium">
-                      {m.percent === null ? "—" : Math.round(m.percent) + "%"}
-                    </span>
-                    <span className="w-16 text-slate-500 text-right tabular-nums">
-                      {m.matched} / {m.eligible}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-xs text-slate-600">
-        Each bar shows matching days / days with a recorded value. All bars use
-        a 0–100% scale. A dash means no eligible days.
+      <p className="my-3 text-sm text-slate-600">
+        {descriptions[measure]} · percentage of employee-days with a recorded
+        value
       </p>
+      {data.every(g=>g.matched===0) && <p className="mb-2 text-sm font-medium text-slate-700">{data.some(g=>g.eligible>0)?"No "+labels[measure].toLowerCase()+" in this selection.":"No eligible records for this measure."}</p>}
+      <div className="overflow-auto max-h-96">
+        <div style={{ height: Math.max(145, data.length * 43 + 42) }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              layout="vertical"
+              data={data}
+              margin={{ left: 0, right: 52, top: 5, bottom: 0 }}
+            >
+              <CartesianGrid
+                stroke="#e4e9e8"
+                horizontal={false}
+                strokeDasharray="3 4"
+              />
+              <XAxis
+                type="number"
+                domain={[0, 100]}
+                ticks={[0, 25, 50, 75, 100]}
+                tickFormatter={(n) => n + "%"}
+                tick={{ fontSize: 11, fill: "#64748b" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                type="category"
+                dataKey="label"
+                width={116}
+                interval={0}
+                tick={{ fontSize: 11, fill: "#475569" }}
+                tickFormatter={(s) =>
+                  s.length > 20 ? s.slice(0, 19) + "…" : s
+                }
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                cursor={{ fill: "#f6f8f8" }}
+                content={({ active, payload }) => {
+                  const g = payload?.[0]?.payload as
+                    (typeof data)[number] | undefined;
+                  return active && g ? (
+                    <div className="rounded border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm">
+                      <strong>{g.label}</strong>
+                      <p>
+                        {g.matched} of {g.eligible} eligible employee-days
+                      </p>
+                    </div>
+                  ) : null;
+                }}
+              />
+              <Bar
+                dataKey="percent"
+                fill={tones[measure]}
+                isAnimationActive={false}
+                barSize={16}
+                radius={[0, 5, 5, 0]}
+                background={{ fill: "#f3f5f4" }}
+                onClick={(p) => open(p.payload)}
+                cursor="pointer"
+                label={{
+                  position: "right",
+                  fontSize: 11,
+                  fill: "#334155",
+                  formatter: (v: unknown) =>
+                    v == null ? "—" : Math.round(Number(v)) + "%",
+                }}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+      <details className="mt-2 text-sm">
+        <summary className="text-slate-600">View exact counts</summary>
+        <div className="max-h-64 overflow-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Group</th>
+                <th>{labels[measure]}</th>
+                <th>Eligible days</th>
+                <th>Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((g) => (
+                <tr key={g.key}>
+                  <td>{g.label}</td>
+                  <td>
+                    <button
+                      aria-label={
+                        g.label +
+                        " · " +
+                        labels[measure] +
+                        " · " +
+                        g.matched +
+                        " of " +
+                        g.eligible
+                      }
+                      disabled={!g.matched}
+                      className="underline"
+                      onClick={() => open(g)}
+                    >
+                      {g.matched}
+                    </button>
+                  </td>
+                  <td>{g.eligible}</td>
+                  <td>
+                    {g.percent === null ? "—" : Math.round(g.percent) + "%"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </section>
   );
 }
