@@ -140,3 +140,99 @@ test("calendar highlights only arrivals reaching the configured cutoff", () => {
     { late: 0, recorded: 1 },
   );
 });
+
+import { compareAttendance } from "./comparison.ts";
+test("automatic comparisons use weeks, calendar months, quarters and years", () => {
+  const names = new Map([
+    ["a", "A"],
+    ["b", "B"],
+  ]);
+  const sample = (date: string) => {
+    const row = [...raw];
+    row[1] = date;
+    return row;
+  };
+  const rows = result([sample("31-12-2025"), sample("01-01-2026")]);
+  const single = compareAttendance(
+    rows,
+    new Map([["a", "A"]]),
+    "all",
+    "auto",
+    "period",
+  )!;
+  assert.equal(single.unit, "week");
+  assert.equal(single.groups.length, 1);
+  assert.equal(single.groups[0].key, "2025-12-29");
+  assert.equal(
+    compareAttendance(rows, names, "all", "auto", "period")!.unit,
+    "month",
+  );
+  const longer = result([sample("01-09-2025"), sample("03-05-2026")]);
+  assert.equal(
+    compareAttendance(longer, names, "all", "auto", "period")!.unit,
+    "quarter",
+  );
+  assert.equal(
+    compareAttendance(
+      result([sample("01-01-2023"), sample("03-05-2026")]),
+      names,
+      "all",
+      "auto",
+      "period",
+    )!.unit,
+    "year",
+  );
+  assert.equal(
+    compareAttendance(longer, names, "3", "auto", "period")!.groups.length,
+    1,
+  );
+});
+test("comparison windows cross years and rates exclude missing measurements and repeated employee-days", () => {
+  const make = (id: string, date: string, arrival: string) => {
+    const row = [...raw];
+    row[0] = id;
+    row[1] = date;
+    row[8] = arrival;
+    return row;
+  };
+  const a = file([
+    make("1", "30-09-2025", raw[8]),
+    make("2", "01-11-2025", "01-11-2025 08:30:00"),
+    make("3", "01-01-2026", raw[8]),
+    make("4", "01-01-2026", "01-01-2026 07:00:00"),
+    make("5", "02-01-2026", "-"),
+  ]);
+  const b = file([make("1", "01-01-2026", raw[8])], "b");
+  a.label = b.label = "Team";
+  const rows = analyse(consolidate([a, b]), defaults),
+    names = new Map([
+      ["a", "A"],
+      ["b", "B"],
+    ]);
+  const report = compareAttendance(rows, names, "3", "quarter", "period")!;
+  assert.equal(report.from, "2025-11-01");
+  assert.deepEqual(
+    report.groups.map((g) => g.label),
+    ["Q4 2025", "Q1 2026"],
+  );
+  assert.deepEqual(report.groups[1].metrics[0], {
+    eligible: 1,
+    matched: 1,
+    percent: 100,
+  });
+  assert.equal(
+    compareAttendance(rows, names, "3", "auto", "file")!.groups.length,
+    2,
+  );
+  assert.deepEqual(
+    compareAttendance(rows, names, "3", "auto", "employee")!.groups[0]
+      .metrics[0],
+    { eligible: 2, matched: 1, percent: 50 },
+  );
+  const missing = result([make("1", "01-01-2026", "-")]);
+  assert.equal(
+    compareAttendance(missing, names, "all", "auto", "period")!.groups[0]
+      .metrics[0].percent,
+    null,
+  );
+});

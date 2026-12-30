@@ -16,6 +16,7 @@ import {
   summaryHeader,
 } from "./analysis";
 import type { Row, Source } from "./analysis";
+import type { Drill } from "./ComparisonView";
 import { Charts } from "./charts";
 import "./style.css";
 
@@ -58,12 +59,23 @@ function App() {
   const [scope, setScope] = useState("Filtered records"),
     [drag, setDrag] = useState(false);
   const [view, setView] = useState<"overview" | "records">("overview");
+  const [drill, setDrill] = useState<Drill | null>(null);
+  const openChart = (next: Drill) => {
+    setF((v) => (v.card ? { ...v, card: "" } : v));
+    setDrill(next);
+    setPage(0);
+    setView("records");
+    requestAnimationFrame(() =>
+      document.getElementById("record-heading")?.focus(),
+    );
+  };
   const showRecords = (patch: Partial<typeof clean>) => {
     change(patch);
     setView("records");
   };
   const input = useRef<HTMLInputElement>(null);
   const change = (patch: Partial<typeof clean>) => {
+    setDrill(null);
     setF((v) => ({ ...v, ...patch }));
     setPage(0);
   };
@@ -91,7 +103,14 @@ function App() {
     () => analyse(consolidate(files), rules),
     [files, rules],
   );
-  const names = new Map(files.map((s) => [s.id, s.name]));
+  const names = useMemo(
+    () => new Map(files.map((s) => [s.id, s.name])),
+    [files],
+  );
+  const chartSources = useMemo(
+    () => (f.file ? new Map([[f.file, names.get(f.file) ?? f.file]]) : names),
+    [names, f.file],
+  );
   const base = useMemo(
     () =>
       rows.filter(
@@ -166,8 +185,16 @@ function App() {
     { title: "Repeated records", test: (r) => r.copies > 1 },
     { title: "Validation issues", test: (r) => !!r.issues.length },
   ];
+  const matchCard = cards.find((c) => c.title === f.card)?.test;
   const detail = base.filter(
-    cards.find((c) => c.title === f.card)?.test ?? (() => true),
+    (r) =>
+      (!matchCard || matchCard(r)) &&
+      (!drill ||
+        ((!drill.from || r.date >= drill.from) &&
+          (!drill.to || r.date <= drill.to) &&
+          (!drill.file || r.sources.includes(drill.file)) &&
+          (!drill.employee || r.identity === drill.employee) &&
+          (!drill.condition || r.tags.includes(drill.condition)))),
   );
   function sortValue(r: Row) {
     switch (sort) {
@@ -266,6 +293,7 @@ function App() {
               disabled={!files.length || busy}
               onClick={() => {
                 setFiles([]);
+                setDrill(null);
                 setView("overview");
                 setF(clean);
                 setNote("");
@@ -384,7 +412,10 @@ function App() {
                       ? "border-teal-700 text-teal-900"
                       : "border-transparent text-slate-500")
                   }
-                  onClick={() => setView(v)}
+                  onClick={() => {
+                    if (v === "overview") setDrill(null);
+                    setView(v);
+                  }}
                 >
                   {v === "overview"
                     ? "Overview"
@@ -536,9 +567,9 @@ function App() {
                 <>
                   <Charts
                     rows={base}
-                    minimum={rules.stay}
-                    cutoff={rules.arrival}
-                    select={showRecords}
+                    rules={rules}
+                    sources={chartSources}
+                    select={openChart}
                   />
                   <details className="panel">
                     <summary className="font-semibold">
@@ -621,12 +652,15 @@ function App() {
               {" "}
               <section className="panel no-print">
                 <div className="flex flex-wrap gap-3 items-center">
-                  <h2>Attendance records</h2>
+                  <h2 tabIndex={-1} id="record-heading">
+                    Attendance records
+                  </h2>
                   <span>
-                    {detail.length} records {f.card ? " · " + f.card : ""}{" "}
+                    {detail.length} records {drill ? " · " + drill.label : ""}{" "}
+                    {f.card ? " · " + f.card : ""}{" "}
                     {f.from && f.from === f.to ? " · " + f.from : ""}
                   </span>
-                  {(f.card || f.from || f.selected.length > 0) && (
+                  {(drill || f.card || f.from || f.selected.length > 0) && (
                     <button className="btn" onClick={() => change(clean)}>
                       Show all records
                     </button>

@@ -1,14 +1,8 @@
 import { useState } from "react";
-import { arrivalDay, clock, conditions, dayCount } from "./analysis";
-import type { Row } from "./analysis";
-type Drill = {
-  month?: string;
-  from?: string;
-  to?: string;
-  employee?: string;
-  selected?: string[];
-  card?: string;
-};
+import { arrivalDay, clock } from "./analysis";
+import { Comparison } from "./ComparisonView";
+import type { Drill } from "./ComparisonView";
+import type { Row, Rules } from "./analysis";
 function partition(rows: Row[], key: (r: Row) => string) {
   const map = new Map<string, Row[]>();
   for (const r of rows) {
@@ -22,30 +16,33 @@ function partition(rows: Row[], key: (r: Row) => string) {
 }
 export function Charts({
   rows,
-  minimum,
-  cutoff,
+  rules,
+  sources,
   select,
 }: {
   rows: Row[];
-  minimum: number;
-  cutoff: number;
+  rules: Rules;
+  sources: Map<string, string>;
   select: (d: Drill) => void;
 }) {
-  const months = partition(rows, (r) => r.date.slice(0, 7)),
-    employees = partition(rows, (r) => r.identity);
+  const { stay: minimum, arrival: cutoff } = rules;
+  const months = partition(rows, (r) => r.date.slice(0, 7));
   const [selected, setSelected] = useState(""),
-    month = months.some(([m]) => m === selected) ? selected : months[0]?.[0];
+    month = months.some(([m]) => m === selected)
+      ? selected
+      : months.at(-1)?.[0];
   if (!month) return null;
   const daily = new Map(
     partition(months.find(([m]) => m === month)![1], (r) => r.date),
   );
-  const dateClick = (d: string) => select({ from: d, to: d, card: "" });
+  const dateClick = (d: string) => select({ from: d, to: d, label: d });
   const first = new Date(month + "-01T00:00:00Z"),
     length = new Date(
       Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
     ).getUTCDate();
   return (
     <>
+      <Comparison rows={rows} rules={rules} sources={sources} select={select} />
       <div className="grid gap-4 lg:grid-cols-[0.9fr_1.3fr]">
         <section className="panel">
           <h2>Arrival calendar</h2>
@@ -115,62 +112,11 @@ export function Charts({
           days={length}
           cutoff={cutoff}
           minimum={minimum}
+          departure={rules.departure}
+          earlier={rules.earlier}
           onDay={dateClick}
         />
       </div>
-      <details className="panel">
-        <summary className="font-semibold">Attendance comparisons</summary>
-        <div className="grid gap-6 mt-4 lg:grid-cols-2">
-          <div>
-            <h3>Monthly condition counts</h3>
-            <div className="max-h-56 overflow-auto">
-              {months.map(([m, rs]) => (
-                <div key={m} className="my-2 text-xs">
-                  <b>{m}</b>
-                  {[conditions[0], conditions[2]].map((c, i) => {
-                    const n = dayCount(rs.filter((r) => r.tags.includes(c)));
-                    return (
-                      <button
-                        className="flex items-center gap-2 w-full py-1"
-                        key={c}
-                        onClick={() =>
-                          select({ month: m, selected: [c], card: "" })
-                        }
-                      >
-                        <span className="w-20 text-left">{c}</span>
-                        <span
-                          style={{ width: (65 * n) / dayCount(rs) + "%" }}
-                          className={
-                            "h-2 " + (i ? "bg-rose-400" : "bg-amber-400")
-                          }
-                        />
-                        {n}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-            {employees.length > 1 && (
-              <>
-                <h3>Recorded days by employee</h3>
-                {employees.map(([k, rs]) => (
-                  <button
-                    key={k}
-                    className="block text-sm py-1"
-                    onClick={() =>
-                      select({ employee: k, card: "Recorded attendance" })
-                    }
-                  >
-                    {rs[0].employee} · {dayCount(rs.filter((r) => r.valid))}{" "}
-                    days
-                  </button>
-                ))}
-              </>
-            )}
-          </div>
-        </div>
-      </details>
     </>
   );
 }
@@ -182,6 +128,8 @@ function DailyTrend({
   cutoff,
   minimum,
   onDay,
+  departure,
+  earlier,
 }: {
   daily: Map<string, Row[]>;
   month: string;
@@ -189,9 +137,14 @@ function DailyTrend({
   cutoff: number;
   minimum: number;
   onDay: (date: string) => void;
+  departure: number;
+  earlier: boolean;
 }) {
-  const [field, setField] = useState<"arrival" | "stay">("arrival");
-  const limit = field === "arrival" ? cutoff : minimum;
+  const [field, setField] = useState<"arrival" | "departure" | "stay">(
+    "arrival",
+  );
+  const limit =
+    field === "arrival" ? cutoff : field === "departure" ? departure : minimum;
   const points = Array.from({ length: days }, (_, i) => {
     const date = month + "-" + String(i + 1).padStart(2, "0");
     const values = (daily.get(date) ?? []).flatMap((r) =>
@@ -231,18 +184,22 @@ function DailyTrend({
           onChange={(e) => setField(e.target.value as typeof field)}
         >
           <option value="arrival">Arrival time</option>
+          <option value="departure">Out time</option>
           <option value="stay">Reported stay</option>
         </select>
       </div>
       {values.length ? (
         <svg
-          className="w-full my-4"
+          key={field + month}
+          className="chart-enter w-full my-4"
           viewBox="0 0 524 155"
           role="group"
           aria-label={
             field === "arrival"
               ? "Daily average arrival times"
-              : "Daily average stay durations"
+              : field === "departure"
+                ? "Daily average out times"
+                : "Daily average stay durations"
           }
         >
           {[lo, hi].map((n) => (
@@ -256,7 +213,11 @@ function DailyTrend({
           {points.map(({ date, value }, i) => {
             if (value === null) return null;
             const exception =
-              field === "arrival" ? value >= limit : value < limit;
+              field === "arrival"
+                ? value >= limit
+                : field === "departure" && !earlier
+                  ? value > limit
+                  : value < limit;
             const label = date + " · average " + field + " " + clock(value);
             return (
               <g
@@ -336,11 +297,20 @@ function DailyTrend({
         <p className="my-8 text-sm">No recorded {field} values this month.</p>
       )}
       <p className="text-xs text-slate-600">
-        Dashed line · {field === "arrival" ? "arrival cutoff" : "minimum stay"}{" "}
+        Dashed line ·{" "}
+        {field === "arrival"
+          ? "arrival cutoff"
+          : field === "departure"
+            ? "departure cutoff"
+            : "minimum stay"}{" "}
         {clock(limit)}.{" "}
         {field === "arrival"
           ? "Amber dots show daily averages at or after the cutoff."
-          : "Amber bars show daily averages below the minimum."}
+          : field === "departure"
+            ? "Amber dots show daily averages " +
+              (earlier ? "before" : "after") +
+              " the cutoff."
+            : "Amber bars show daily averages below the minimum."}
       </p>
     </section>
   );

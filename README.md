@@ -27,4 +27,10 @@ All automated test fixtures are synthetic. Keep real attendance CSV files outsid
 
 ## Dashboard views
 
-Overview shows the four primary measures, the arrival calendar, and a daily timing chart. The calendar highlights a date when any recorded arrival reaches the configured cutoff (10:00 AM by default). Departures and stay duration have independent measures. Switch Daily timing between arrival and reported stay to compare daily averages with the active threshold. Choose a date, chart mark or metric to open its records. Additional statistics, comparisons and settings expand on demand. Export tools are in Records.
+Overview shows the four primary measures, the arrival calendar, and a daily timing chart. The calendar highlights a date when any recorded arrival reaches the configured cutoff (10:00 AM by default). Departures and stay duration have independent measures. Switch Daily timing between arrival, out time and reported stay to compare daily averages with the active threshold. Choose a date, chart mark or metric to open its records. Additional statistics and settings expand on demand. Export tools are in Records.
+
+### Comparing attendance
+
+With one CSV, the comparison opens in Monday–Sunday weeks. With multiple files, Automatic uses months for up to six calendar months of coverage, quarters for seven to 24, and years beyond that. Choose a different grouping or compare employees or files directly. Source-file comparisons include a shared record in each contributing file. Period and employee comparisons count each employee-day once per measure.
+
+Range presets use the latest filtered record date as their endpoint. Last three months includes that month and its two preceding calendar months. Each bar shows the percentage and count of employee-days meeting a condition among those with the relevant field. A dash indicates missing coverage. Select a nonzero bar to inspect its records and use Overview to return to the comparison.

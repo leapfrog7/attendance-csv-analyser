@@ -69,3 +69,20 @@
     break-inside: avoid;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .comparison-bar {
+    transition: width 180ms ease-out;
+  }
+  .chart-enter {
+    animation: reveal-chart 160ms ease-out;
+  }
+  @keyframes reveal-chart {
+    from {
+      opacity: 0.45;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
