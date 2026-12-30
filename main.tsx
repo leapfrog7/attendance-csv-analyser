@@ -1,3 +1,7 @@
+import "@fontsource-variable/inter";
+import { Adjust } from "./Adjust";
+import { adjustmentKey, type Adjustment } from "./analysis";
+import { Settings2, PencilLine } from "lucide-react";
 import {
   CalendarCheck2,
   LogOut,
@@ -57,6 +61,10 @@ function download(name: string, data: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function App() {
+  const [edits, setEdits] = useState(new Map<string, Adjustment>());
+  const [editing, setEditing] = useState<Row | null>(null);
+  const settings = useRef<HTMLDialogElement>(null);
+  const [preset, setPreset] = useState("all");
   const [files, setFiles] = useState<Source[]>([]),
     [rules, setRules] = useState(defaults),
     [f, setF] = useState(clean);
@@ -85,6 +93,8 @@ function App() {
   const input = useRef<HTMLInputElement>(null);
   const change = (patch: Partial<typeof clean>) => {
     setDrill(null);
+    if (patch === clean) setPreset("all");
+    else if (patch.from || patch.to || patch.month) setPreset("custom");
     setF((v) => ({ ...v, ...patch }));
     setPage(0);
   };
@@ -104,13 +114,22 @@ function App() {
       }
     }
     setFiles((v) => [...v, ...additions]);
+    if (additions.some((s) => s.errors.length))
+      requestAnimationFrame(() => settings.current?.showModal());
+    if (additions.length && !additions.some((s) => s.errors.length))
+      settings.current?.close();
     setNote(errors.join(" · "));
     setBusy(false);
     if (input.current) input.current.value = "";
   }
+  function updateFiles(next: Source[]) {
+    const retained = new Set(consolidate(next).map(adjustmentKey));
+    setEdits((old) => new Map([...old].filter(([key]) => retained.has(key))));
+    setFiles(next);
+  }
   const rows = useMemo(
-    () => analyse(consolidate(files), rules),
-    [files, rules],
+    () => analyse(consolidate(files), rules, edits),
+    [files, rules, edits],
   );
   const names = useMemo(
     () => new Map(files.map((s) => [s.id, s.name])),
@@ -120,7 +139,18 @@ function App() {
     () => (f.file ? new Map([[f.file, names.get(f.file) ?? f.file]]) : names),
     [names, f.file],
   );
-  const base = useMemo(
+
+  const latest = rows.reduce((d, r) => (r.date > d ? r.date : d), "");
+  const date = new Date((latest || "2000-01-01") + "T00:00:00Z");
+  date.setUTCDate(1);
+  if (preset === "year") date.setUTCMonth(0);
+  else if (Number(preset))
+    date.setUTCMonth(date.getUTCMonth() - Number(preset) + 1);
+  const start =
+    preset === "all" || preset === "custom"
+      ? ""
+      : date.toISOString().slice(0, 10);
+  const filtered = useMemo(
     () =>
       rows.filter(
         (r) =>
@@ -148,6 +178,22 @@ function App() {
       ),
     [rows, f],
   );
+
+  const base = useMemo(
+    () => filtered.filter((r) => !start || r.date >= start),
+    [filtered, start],
+  );
+  const priorEnd = new Date(date);
+  priorEnd.setUTCDate(0);
+  const priorStart = new Date(date);
+  priorStart.setUTCMonth(date.getUTCMonth() - (Number(preset) || 12));
+  const previous = start
+    ? filtered.filter(
+        (r) =>
+          r.date >= priorStart.toISOString().slice(0, 10) &&
+          r.date <= priorEnd.toISOString().slice(0, 10),
+      )
+    : [];
   const cards: {
     title: string;
     test: (r: Row) => boolean;
@@ -181,6 +227,7 @@ function App() {
       kind: "days",
       den: true,
     },
+    { title: "Adjusted days", test: (r) => !!r.edit, kind: "days" },
     { title: "Absent", test: (r) => r.absent, kind: "days" },
     { title: "Holiday / weekend", test: (r) => r.holiday, kind: "days" },
     ...(["stay", "arrival", "departure"] as const).map((field) => ({
@@ -250,7 +297,14 @@ function App() {
               : null;
     const subset = base.filter(c.test),
       n = c.kind === "days" ? dayCount(subset) : subset.length,
-      den = dayCount(base.filter((r) => r.valid));
+      field =
+        c.title === "Late arrivals"
+          ? "arrival"
+          : early || positive
+            ? "departure"
+            : "stay",
+      den = dayCount(base.filter((r) => r[field] !== null));
+    const prior = dayCount(previous.filter(c.test));
     return (
       <button
         key={c.title}
@@ -272,7 +326,7 @@ function App() {
           {Icon && <Icon size={15} aria-hidden />}
           {c.title}
         </span>
-        <b className="text-xl tabular-nums">
+        <b className="text-2xl mt-2 inline-block tabular-nums">
           {c.field
             ? clock(n ? subset.reduce((a, r) => a + r[c.field!]!, 0) / n : null)
             : n}
@@ -281,6 +335,12 @@ function App() {
           <small className="ml-2">
             {den ? Math.round((100 * n) / den) + "%" : "—"}
           </small>
+        )}
+        {previous.length > 0 && c.kind === "days" && (
+          <span className="block text-xs mt-2 text-slate-600">
+            Previous {preset === "year" ? "year" : preset + " mo"} · {prior}{" "}
+            days
+          </span>
         )}
       </button>
     );
@@ -302,145 +362,245 @@ function App() {
       serialize(table),
     );
   }
+  const fileManager = (
+    <details
+      key={files.length ? "loaded" : "empty"}
+      open
+      className="panel no-print"
+    >
+      <summary className="font-semibold">
+        {files.length
+          ? "Source files · " + files.length
+          : "Import attendance files"}
+      </summary>
+      <div className="flex items-center justify-between mb-3">
+        <button
+          className="btn ml-auto"
+          hidden={!files.length}
+          disabled={!files.length || busy}
+          onClick={() => {
+            setFiles([]);
+            setEdits(new Map());
+            setPreset("all");
+            settings.current?.close();
+            setDrill(null);
+            setView("overview");
+            setF(clean);
+            setNote("");
+            setPage(0);
+          }}
+        >
+          Clear data
+        </button>
+      </div>
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDrag(true);
+        }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDrag(false);
+          void add(e.dataTransfer.files);
+        }}
+        className={
+          "border border-dashed rounded p-5 flex flex-wrap gap-4 items-center justify-between " +
+          (drag
+            ? "bg-teal-100 border-teal-600"
+            : "bg-teal-50/60 border-teal-300")
+        }
+      >
+        <div>
+          <h3>Drop attendance CSV files here</h3>
+          <p className="text-sm text-slate-600">
+            Import one or more portal exports. Records stay in this browser tab.
+          </p>
+        </div>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          accept=".csv,text/csv"
+          hidden
+          onChange={(e) => void add(e.target.files)}
+        />
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() => input.current?.click()}
+        >
+          {busy ? "Reading files…" : "Choose CSV files"}
+        </button>
+      </div>
+      {files.map((s) => {
+        const dates = s.rows
+          .map((r) => r.date)
+          .filter(Boolean)
+          .sort();
+        return (
+          <div key={s.id} className="border-b border-slate-200 py-3">
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <b>{s.name}</b>
+              <span>
+                {s.rows.length} records · {dates[0] || "—"} –{" "}
+                {dates.at(-1) || "—"}
+              </span>
+              <label className="ml-auto">
+                Employee{" "}
+                {rows.some((r) => r.edit && r.sources.includes(s.id)) && (
+                  <small>Restore adjustments to rename</small>
+                )}
+                <input
+                  placeholder="Optional label"
+                  disabled={rows.some(
+                    (r) => r.edit && r.sources.includes(s.id),
+                  )}
+                  value={s.label}
+                  onChange={(e) => {
+                    updateFiles(
+                      files.map((x) =>
+                        x.id === s.id ? { ...x, label: e.target.value } : x,
+                      ),
+                    );
+                    change({ employee: "" });
+                  }}
+                />
+              </label>
+              <button
+                className="btn"
+                onClick={() => {
+                  updateFiles(files.filter((x) => x.id !== s.id));
+                  if (files.length === 1) {
+                    setEdits(new Map());
+                    settings.current?.close();
+                    setPreset("all");
+                    change(clean);
+                  }
+                  change({ file: "", employee: "" });
+                }}
+              >
+                Remove
+              </button>
+            </div>
+            {s.errors.length > 0 && (
+              <details>
+                <summary>{s.errors.length} import notices</summary>
+                <ul className="max-h-44 overflow-auto text-sm">
+                  {s.errors.map((e, i) => (
+                    <li key={i}>{e}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        );
+      })}
+    </details>
+  );
   return (
     <>
-      <header className="bg-slate-900 text-white">
+      <header className="bg-white text-slate-900 border-b border-slate-200">
         <div className="max-w-6xl mx-auto flex items-center gap-3 px-6 py-5">
-          <span aria-hidden className="bg-teal-600 rounded p-2 text-xl">
+          <span
+            aria-hidden
+            className="bg-teal-700 text-white rounded p-2 text-xl"
+          >
             <CalendarCheck2 size={22} />
           </span>
-          <h1 className="text-2xl">Attendance CSV Analyser</h1>
-          <span className="ml-auto text-xs text-teal-200">
+          <h1 className="text-lg">Attendance CSV Analyser</h1>
+          <span className="ml-auto text-xs text-teal-800">
             Local processing
           </span>
         </div>
       </header>
       <main className="max-w-6xl mx-auto p-4 md:p-6 space-y-5">
-        <details
-          key={files.length ? "loaded" : "empty"}
-          open={!files.length || files.some((s) => s.errors.length > 0)}
-          className="panel no-print"
-        >
-          <summary className="font-semibold">
-            {files.length
-              ? "Source files · " + files.length
-              : "Import attendance files"}
-          </summary>
-          <div className="flex items-center justify-between mb-3">
-            <button
-              className="btn ml-auto"
-              hidden={!files.length}
-              disabled={!files.length || busy}
-              onClick={() => {
-                setFiles([]);
-                setDrill(null);
-                setView("overview");
-                setF(clean);
-                setNote("");
-                setPage(0);
-              }}
-            >
-              Clear data
-            </button>
-          </div>
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDrag(true);
+        {editing && (
+          <Adjust
+            row={editing}
+            rules={rules}
+            close={() => setEditing(null)}
+            save={(edit) => {
+              const next = new Map(edits),
+                key = adjustmentKey(editing);
+              if (edit) next.set(key, edit);
+              else next.delete(key);
+              setEdits(next);
+              setEditing(null);
+              setNote(
+                edit
+                  ? "Adjustment applied for " + editing.date
+                  : "Original restored for " + editing.date,
+              );
             }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDrag(false);
-              void add(e.dataTransfer.files);
-            }}
-            className={
-              "border border-dashed rounded p-5 flex flex-wrap gap-4 items-center justify-between " +
-              (drag
-                ? "bg-teal-100 border-teal-600"
-                : "bg-teal-50/60 border-teal-300")
-            }
+          />
+        )}
+        {files.length > 0 ? (
+          <dialog
+            ref={settings}
+            className="ml-auto mr-0 my-0 max-h-screen h-screen p-5 w-[min(96vw,520px)] backdrop:bg-slate-950/30 space-y-4 text-slate-800"
           >
-            <div>
-              <h3>Drop attendance CSV files here</h3>
-              <p className="text-sm text-slate-600">
-                Import one or more portal exports. Records stay in this browser
-                tab.
-              </p>
-            </div>
-            <input
-              ref={input}
-              type="file"
-              multiple
-              accept=".csv,text/csv"
-              hidden
-              onChange={(e) => void add(e.target.files)}
-            />
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => input.current?.click()}
-            >
-              {busy ? "Reading files…" : "Choose CSV files"}
-            </button>
-          </div>
-          {files.map((s) => {
-            const dates = s.rows
-              .map((r) => r.date)
-              .filter(Boolean)
-              .sort();
-            return (
-              <div key={s.id} className="border-b border-slate-200 py-3">
-                <div className="flex flex-wrap items-center gap-3 text-sm">
-                  <b>{s.name}</b>
-                  <span>
-                    {s.rows.length} records · {dates[0] || "—"} –{" "}
-                    {dates.at(-1) || "—"}
-                  </span>
-                  <label className="ml-auto">
-                    Employee{" "}
+            <div className="flex items-center justify-between">
+              <h2>Files and settings</h2>
+              <button className="btn" onClick={() => settings.current?.close()}>
+                Done
+              </button>
+            </div>{" "}
+            {fileManager}
+            <details className="panel">
+              <summary className="font-semibold">Analysis thresholds</summary>
+
+              <div className="mt-3 flex flex-wrap gap-4 items-end">
+                {(["arrival", "departure", "stay"] as const).map((k, i) => (
+                  <label key={k} className="field">
+                    {
+                      [
+                        "Late at or after",
+                        "Departure threshold",
+                        "Minimum stay (HH:mm:ss)",
+                      ][i]
+                    }
                     <input
-                      placeholder="Optional label"
-                      value={s.label}
-                      onChange={(e) => {
-                        setFiles((v) =>
-                          v.map((x) =>
-                            x.id === s.id ? { ...x, label: e.target.value } : x,
-                          ),
-                        );
-                        change({ employee: "" });
+                      key={k}
+                      type={k === "stay" ? "text" : "time"}
+                      step="1"
+                      defaultValue={clock(rules[k])}
+                      onBlur={(e) => {
+                        const n = seconds(e.target.value, k === "stay");
+                        if (n === null) e.target.value = clock(rules[k]);
+                        else setRules((v) => ({ ...v, [k]: n }));
+                        change({ card: "" });
                       }}
                     />
                   </label>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setFiles((v) => v.filter((x) => x.id !== s.id));
-                      change({ file: "", employee: "" });
+                ))}
+                <label className="field">
+                  Match departures
+                  <select
+                    value={rules.earlier ? "before" : "after"}
+                    onChange={(e) => {
+                      setRules((v) => ({
+                        ...v,
+                        earlier: e.target.value === "before",
+                      }));
+                      change({ card: "" });
                     }}
                   >
-                    Remove
-                  </button>
-                </div>
-                {s.errors.length > 0 && (
-                  <details>
-                    <summary>{s.errors.length} import notices</summary>
-                    <ul className="max-h-44 overflow-auto text-sm">
-                      {s.errors.map((e, i) => (
-                        <li key={i}>{e}</li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
+                    <option value="after">Later than</option>
+                    <option value="before">Earlier than</option>
+                  </select>
+                </label>
               </div>
-            );
-          })}
-        </details>
+            </details>
+          </dialog>
+        ) : (
+          <section className="max-w-2xl mx-auto mt-16">{fileManager}</section>
+        )}
         {files.length > 0 && (
           <>
             <nav
               aria-label="Analysis views"
-              className="flex border-b border-slate-300 gap-6"
+              className="flex flex-wrap items-center border-b border-slate-200 gap-3"
             >
               {(["overview", "records"] as const).map((v) => (
                 <button
@@ -453,7 +613,7 @@ function App() {
                       : "border-transparent text-slate-500")
                   }
                   onClick={() => {
-                    if (v === "overview") setDrill(null);
+                    if (v === "overview") change({ card: "" });
                     setView(v);
                   }}
                 >
@@ -462,8 +622,35 @@ function App() {
                     : "Records (" + detail.length + ")"}
                 </button>
               ))}
-            </nav>{" "}
-            <details className="panel no-print">
+              <select
+                aria-label="Dashboard period"
+                className="ml-auto"
+                value={preset}
+                onChange={(e) => {
+                  setPreset(e.target.value);
+                  change({ month: "", from: "", to: "", card: "" });
+                  if (e.target.value === "custom")
+                    document
+                      .querySelector("details#filters")
+                      ?.setAttribute("open", "");
+                }}
+              >
+                <option value="all">All dates</option>
+                <option value="1">Latest month</option>
+                <option value="3">Last 3 months</option>
+                <option value="6">Last 6 months</option>
+                <option value="year">Latest year</option>
+                <option value="custom">Custom dates</option>
+              </select>
+              <button
+                className="btn inline-flex gap-2 items-center"
+                onClick={() => settings.current?.showModal()}
+              >
+                <Settings2 size={16} />
+                Files & settings ({files.length})
+              </button>
+            </nav>
+            <details id="filters" className="no-print text-sm">
               <summary className="font-semibold">
                 Filters{" "}
                 {Object.entries(f).some(
@@ -586,20 +773,64 @@ function App() {
             >
               {" "}
               <section className="panel">
-                <h2>Attendance overview</h2>
-                <p className="text-sm text-slate-600 mb-3">
-                  Percentages use {dayCount(base.filter((r) => r.valid))}{" "}
-                  employee-days with recorded attendance in this selection.
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  {cards.slice(2, 4).map(metric)}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {cards.slice(1, 5).map(metric)}
                 </div>
+                <p className="text-xs text-slate-600 mt-3">
+                  Rates use days with an eligible punch or duration.{" "}
+                  {edits.size > 0 && (
+                    <button
+                      className="underline"
+                      onClick={() => showRecords({ card: "Adjusted days" })}
+                    >
+                      {dayCount(base.filter((r) => r.edit))} adjusted days
+                    </button>
+                  )}
+                </p>
+                {base.length > 0 && (
+                  <div className="mt-3 text-sm flex flex-wrap gap-x-6 gap-y-2">
+                    {(() => {
+                      const arrivals = dayCount(
+                          base.filter((r) => r.arrival !== null),
+                        ),
+                        late = dayCount(base.filter(cards[2].test)),
+                        out = dayCount(
+                          base.filter((r) => r.departure !== null),
+                        ),
+                        early = dayCount(base.filter(cards[3].test)),
+                        both = dayCount(
+                          base.filter((r) => r.laterDeparture && r.shortfall),
+                        );
+                      return (
+                        <>
+                          {arrivals > 0 && (
+                            <span>
+                              {(100 * (1 - late / arrivals)).toFixed(1)}%
+                              on-time arrivals
+                            </span>
+                          )}
+                          {out > 0 && (
+                            <span>
+                              {out - early} of {out} departures at or after{" "}
+                              {clock(rules.departure)}
+                            </span>
+                          )}
+                          {both > 0 && (
+                            <span>
+                              {both} short stays despite later departures
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
                 <details className="mt-3 border-t border-slate-200 pt-2">
                   <summary className="text-sm text-slate-600">
                     More statistics
                   </summary>
                   <div className="grid grid-cols-2 md:grid-cols-4">
-                    {[...cards.slice(0, 2), ...cards.slice(4)].map(metric)}
+                    {[cards[0], ...cards.slice(5)].map(metric)}
                   </div>
                 </details>
               </section>
@@ -642,51 +873,6 @@ function App() {
                   </details>
                 </>
               )}
-              <details className="panel">
-                <summary className="font-semibold">Analysis thresholds</summary>
-
-                <div className="mt-3 flex flex-wrap gap-4 items-end">
-                  {(["arrival", "departure", "stay"] as const).map((k, i) => (
-                    <label key={k} className="field">
-                      {
-                        [
-                          "Late at or after",
-                          "Departure threshold",
-                          "Minimum stay (HH:mm:ss)",
-                        ][i]
-                      }
-                      <input
-                        key={k}
-                        type={k === "stay" ? "text" : "time"}
-                        step="1"
-                        defaultValue={clock(rules[k])}
-                        onBlur={(e) => {
-                          const n = seconds(e.target.value, k === "stay");
-                          if (n === null) e.target.value = clock(rules[k]);
-                          else setRules((v) => ({ ...v, [k]: n }));
-                          change({ card: "" });
-                        }}
-                      />
-                    </label>
-                  ))}
-                  <label className="field">
-                    Match departures
-                    <select
-                      value={rules.earlier ? "before" : "after"}
-                      onChange={(e) => {
-                        setRules((v) => ({
-                          ...v,
-                          earlier: e.target.value === "before",
-                        }));
-                        change({ card: "" });
-                      }}
-                    >
-                      <option value="after">Later than</option>
-                      <option value="before">Earlier than</option>
-                    </select>
-                  </label>
-                </div>
-              </details>
             </div>
             <div
               className={
@@ -695,6 +881,10 @@ function App() {
             >
               {" "}
               <section className="panel no-print">
+                <p className="mb-3 text-sm text-slate-600">
+                  Use the pencil beside a date to record leave, official duty or
+                  a time correction.
+                </p>
                 <div className="flex flex-wrap gap-3 items-center">
                   <h2 tabIndex={-1} id="record-heading">
                     Attendance records
@@ -737,7 +927,7 @@ function App() {
                     <thead>
                       <tr>
                         {[
-                          "Sl. no.",
+                          "Adjust / No.",
                           "Employee / source",
                           "Date",
                           "Day",
@@ -759,7 +949,20 @@ function App() {
                           key={JSON.stringify([r.sources[0], r.ordinal])}
                         >
                           <tr>
-                            <td>{r.raw[0]}</td>
+                            <td>
+                              <button
+                                className="inline-flex gap-1 items-center text-teal-800"
+                                disabled={!r.date}
+                                title="Adjust attendance"
+                                aria-label={
+                                  "Adjust " + r.employee + " " + r.date
+                                }
+                                onClick={() => setEditing(r)}
+                              >
+                                <PencilLine size={15} />
+                                {r.edit ? "Edit" : r.raw[0]}
+                              </button>
+                            </td>
                             <td>{r.employee}</td>
                             <td>{r.raw[1]}</td>
                             <td>{r.weekday}</td>

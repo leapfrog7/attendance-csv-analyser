@@ -1,13 +1,4 @@
-import {
-  LineChart,
-  Line,
-  ResponsiveContainer,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  ReferenceLine,
-  Tooltip,
-} from "recharts";
+import { Plot, tones } from "./Plot";
 import { CalendarDays, Activity } from "lucide-react";
 import { useState } from "react";
 import { arrivalDay, clock } from "./analysis";
@@ -53,7 +44,6 @@ export function Charts({
     ).getUTCDate();
   return (
     <>
-      <Comparison rows={rows} rules={rules} sources={sources} select={select} />
       <div className="grid gap-4 lg:grid-cols-[0.9fr_1.3fr]">
         <section className="panel">
           <h2 className="flex items-center gap-2">
@@ -99,8 +89,17 @@ export function Charts({
                   aria-label={d + " · " + description}
                   className={
                     "rounded border py-1 text-sm " +
+                    (rs.some((r) => r.edit)
+                      ? "bg-sky-100 "
+                      : rs.some((r) => r.absent)
+                        ? "bg-rose-100 "
+                        : rs.some((r) => r.valid)
+                          ? "bg-teal-50 "
+                          : rs.length
+                            ? "bg-slate-100 "
+                            : "") +
                     (late || early
-                      ? "bg-slate-50 border-slate-300 font-semibold"
+                      ? "border-slate-300 font-semibold"
                       : "border-transparent text-slate-600 hover:bg-slate-50")
                   }
                   onClick={() => dateClick(d)}
@@ -122,6 +121,10 @@ export function Charts({
             })}
           </div>
           <p className="text-xs mt-2">
+            <span className="block mb-2">
+              Teal · attended　 Rose · absent　 Blue · adjusted　 Grey · no
+              punches
+            </span>
             <span className="inline-flex items-center gap-1.5 mr-4">
               <i aria-hidden className="size-2 rounded-full bg-[#76699c]" />
               Late arrival
@@ -132,16 +135,22 @@ export function Charts({
             </span>
           </p>
         </section>
-        <DailyTrend
-          daily={daily}
-          month={month}
-          days={length}
-          cutoff={cutoff}
-          minimum={minimum}
-          departure={rules.departure}
-          onDay={dateClick}
-        />
+        <Comparison
+          rows={rows}
+          rules={rules}
+          sources={sources}
+          select={select}
+        />{" "}
       </div>
+      <DailyTrend
+        daily={daily}
+        month={month}
+        days={length}
+        cutoff={cutoff}
+        minimum={minimum}
+        departure={rules.departure}
+        onDay={dateClick}
+      />
     </>
   );
 }
@@ -163,168 +172,202 @@ function DailyTrend({
   onDay: (date: string) => void;
   departure: number;
 }) {
-  const [field, setField] = useState<"arrival" | "departure" | "stay">(
-    "arrival",
-  );
-  const limit =
-    field === "arrival" ? cutoff : field === "departure" ? departure : minimum;
+  const [field, setField] = useState<
+    "timeline" | "arrival" | "departure" | "stay"
+  >("timeline");
+  const timeline = field === "timeline";
+  const punches = [...daily.values()]
+    .flat()
+    .filter(
+      (r) =>
+        r.arrival !== null && r.departure !== null && r.departure >= r.arrival,
+    );
   const points = Array.from({ length: days }, (_, i) => {
     const date = month + "-" + String(i + 1).padStart(2, "0");
-    const values = (daily.get(date) ?? []).flatMap((r) =>
-      r[field] === null ? [] : [r[field]!],
+    const rs = (daily.get(date) ?? []).filter(
+      (r) => !timeline && r[field] !== null,
     );
-    return {
-      date,
-      value: values.length
-        ? values.reduce((a, b) => a + b, 0) / values.length
-        : null,
-    };
+    const avg = (values: number[]) =>
+      values.reduce((a, b) => a + b, 0) / values.length;
+    const value =
+      rs.length && field !== "timeline" ? avg(rs.map((r) => r[field]!)) : null;
+    const target =
+      field === "arrival"
+        ? cutoff
+        : field === "departure"
+          ? departure
+          : rs.length
+            ? avg(rs.map((r) => r.minimum))
+            : minimum;
+    return { date, value, target };
   });
-  const values = points.flatMap((p) => (p.value === null ? [] : [p.value]));
-  const lo =
-    field === "stay"
-      ? 0
-      : Math.max(
-          0,
-          Math.floor((Math.min(limit, ...values) - 900) / 1800) * 1800,
+  const limitLines = (values: number[]) => ({
+    silent: true,
+    symbol: "none",
+    label: { show: false },
+    lineStyle: { color: "#69788b", type: "dashed" },
+    data: values.map((xAxis) => ({ xAxis })),
+  });
+  const times = (n: number) => clock(n).slice(0, -3);
+  const timelineOptions = {
+    grid: { left: 76, right: 34, top: 48, bottom: 18 },
+    xAxis: {
+      position: "top",
+      type: "value",
+      min:
+        Math.floor(
+          punches.reduce((min, r) => Math.min(min, r.arrival!), cutoff) / 3600,
+        ) * 3600,
+      max:
+        Math.ceil(
+          punches.reduce((max, r) => Math.max(max, r.departure!), departure) /
+            3600,
+        ) * 3600,
+      axisLabel: { formatter: times, hideOverlap: true, margin: 14 },
+      splitLine: { lineStyle: { color: "#eff2f6" } },
+    },
+    yAxis: {
+      type: "category",
+      inverse: true,
+      data: punches.map((r) => r.date.slice(-2) + " " + r.weekday),
+      axisTick: { show: false },
+      axisLine: { show: false },
+      axisLabel: { interval: 0 },
+    },
+    tooltip: {
+      trigger: "axis",
+      renderMode: "richText",
+      confine: true,
+      formatter: (p: { dataIndex: number }[]) => {
+        const r = punches[p[0].dataIndex];
+        return (
+          r.employee +
+          " · " +
+          r.date +
+          "\n" +
+          clock(r.arrival) +
+          " – " +
+          clock(r.departure) +
+          "\nStay " +
+          clock(r.stay)
         );
-  const hi = Math.max(
-    lo + 1800,
-    Math.ceil((Math.max(limit, ...values) + 900) / 1800) * 1800,
-  );
+      },
+    },
+    series: [
+      {
+        type: "bar",
+        stack: "duration",
+        itemStyle: { color: "transparent" },
+        silent: true,
+        data: punches.map((r) => r.arrival),
+        emphasis: { disabled: true },
+      },
+      {
+        type: "bar",
+        stack: "duration",
+        barWidth: 10,
+        itemStyle: { borderRadius: 6, color: "#93bcb6" },
+        data: punches.map((r) => r.departure! - r.arrival!),
+        markLine: limitLines([cutoff, departure]),
+      },
+      ...(["arrival", "departure"] as const).map((k, i) => ({
+        type: "scatter",
+        symbolSize: 9,
+        data: punches.map((r, index) => ({
+          value: [r[k], index],
+          itemStyle: {
+            color: (i ? r.earlyDeparture : r.tags.includes("Late arrival"))
+              ? tones[i]
+              : tones[3],
+            opacity: 1,
+          },
+        })),
+      })),
+    ],
+  };
+  const valueOptions = {
+    grid: { left: 55, right: 18, top: 25, bottom: 30 },
+    xAxis: { type: "category", data: points.map((p) => p.date.slice(-2)) },
+    yAxis: {
+      type: "value",
+      scale: field !== "stay",
+      axisLabel: { formatter: times },
+    },
+    series: [
+      {
+        type: field === "stay" ? "bar" : "line",
+        name: "Daily average",
+        barMaxWidth: 22,
+        symbolSize: 8,
+        lineStyle: { color: "#9abbb8" },
+        data: points.map((p) => ({
+          value: p.value,
+          itemStyle: {
+            borderRadius: [4, 4, 0, 0],
+            color:
+              p.value !== null &&
+              (field === "arrival" ? p.value >= p.target : p.value < p.target)
+                ? tones[field === "arrival" ? 0 : field === "departure" ? 1 : 2]
+                : tones[3],
+          },
+        })),
+        tooltip: { valueFormatter: clock },
+      },
+      {
+        type: "line",
+        name: "Target",
+        symbol: "none",
+        lineStyle: { type: "dashed", color: "#69788b" },
+        data: points.map((p) => p.target),
+        tooltip: { valueFormatter: clock },
+      },
+    ],
+  };
+  const available = timeline
+    ? punches.length
+    : points.some((p) => p.value !== null);
   return (
-    <section className="panel min-w-0">
-      <div className="flex items-start justify-between flex-wrap gap-2">
-        <div>
-          <h2 className="flex items-center gap-2">
-            <Activity size={18} className="text-slate-500" aria-hidden />
-            Daily timing
-          </h2>
-          <p className="text-sm text-slate-600">Daily average · {month}</p>
-        </div>
+    <section className="panel">
+      <div className="flex gap-3 flex-wrap justify-between items-center">
+        <h2 className="flex items-center gap-2">
+          <Activity size={18} />
+          Daily timing · {month}
+        </h2>
         <select
           aria-label="Daily timing measure"
           value={field}
           onChange={(e) => setField(e.target.value as typeof field)}
         >
+          <option value="timeline">Office timeline</option>
           <option value="arrival">Arrival time</option>
           <option value="departure">Out time</option>
           <option value="stay">Reported stay</option>
         </select>
       </div>
-      {values.length ? (
-        <div className="h-52 my-4 chart-enter" key={field + month}>
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={points}
-              margin={{ top: 12, right: 12, bottom: 0, left: 0 }}
-            >
-              <CartesianGrid
-                vertical={false}
-                stroke="#e1e7e6"
-                strokeDasharray="3 4"
-              />
-              <XAxis
-                dataKey="date"
-                interval="preserveStartEnd"
-                minTickGap={22}
-                tickFormatter={(s) => s.slice(-2)}
-                tick={{ fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                width={48}
-                domain={[lo, hi]}
-                tickFormatter={(s) => clock(s).slice(0, -3)}
-                tick={{ fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <Tooltip
-                formatter={(v) => [
-                  clock(Number(v)),
-                  field === "departure"
-                    ? "Out time"
-                    : field === "stay"
-                      ? "Stay"
-                      : "Arrival",
-                ]}
-              />
-              <ReferenceLine y={limit} stroke="#64748b" strokeDasharray="5 4" />
-              <Line
-                type="linear"
-                dataKey="value"
-                stroke="#8baaa5"
-                strokeWidth={1.75}
-                connectNulls={false}
-                isAnimationActive={false}
-                activeDot={false}
-                dot={({ cx, cy, payload }) => {
-                  const value = payload.value;
-                  if (value === null || cx == null || cy == null)
-                    return <g key={payload.date} />;
-                  const flagged =
-                    field === "arrival" ? value >= limit : value < limit;
-                  const label =
-                    payload.date + " · average " + field + " " + clock(value);
-                  return (
-                    <g
-                      key={payload.date}
-                      tabIndex={0}
-                      role="button"
-                      aria-label={label}
-                      className="cursor-pointer"
-                      onClick={() => onDay(payload.date)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          onDay(payload.date);
-                        }
-                      }}
-                    >
-                      <title>{label}</title>
-                      <circle cx={cx} cy={cy} r={9} fill="transparent" />
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={4.2}
-                        fill={
-                          flagged
-                            ? field === "arrival"
-                              ? "#76699c"
-                              : "#ba702a"
-                            : field === "departure" && value === limit
-                              ? "#64748b"
-                              : "#267969"
-                        }
-                        stroke="white"
-                        strokeWidth={1.2}
-                      />
-                    </g>
-                  );
-                }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+      <p className="text-sm text-slate-600 my-3">
+        {timeline &&
+          "Cutoffs " + times(cutoff) + " and " + times(departure) + " · "}
+        {timeline
+          ? "Same-day punch pairs · Violet starts mark late arrivals. Amber ends mark early departures."
+          : "Daily average · dashed line shows the applicable target"}
+      </p>
+      {available ? (
+        <div className="max-h-96 overflow-auto">
+          <div className="min-w-[520px]">
+            <Plot
+              label="Daily attendance timing"
+              option={timeline ? timelineOptions : valueOptions}
+              height={timeline ? Math.max(150, punches.length * 28 + 75) : 250}
+              click={(i, series) => {
+                if (!timeline && series !== 0) return;
+                onDay(timeline ? punches[i].date : points[i].date);
+              }}
+            />
+          </div>
         </div>
       ) : (
-        <p className="my-8 text-sm">No recorded {field} values this month.</p>
+        <p>No matching times this month.</p>
       )}
-      <p className="text-xs text-slate-600">
-        Dashed line ·{" "}
-        {field === "arrival"
-          ? "arrival cutoff"
-          : field === "departure"
-            ? "departure cutoff"
-            : "minimum stay"}{" "}
-        {clock(limit)}.{" "}
-        {field === "arrival"
-          ? "Violet dots show daily averages at or after the cutoff."
-          : field === "departure"
-            ? "Amber shows early departures. Teal shows later departures."
-            : "Amber dots show daily averages below the minimum."}
-      </p>
     </section>
   );
 }

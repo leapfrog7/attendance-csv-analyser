@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   analyse,
+  adjustmentKey,
   arrivalDay,
   columns,
   consolidate,
@@ -170,7 +171,7 @@ test("automatic comparisons use weeks, calendar months, quarters and years", () 
     compareAttendance(rows, names, "all", "auto", "period")!.unit,
     "month",
   );
-  const longer = result([sample("01-09-2025"), sample("03-05-2026")]);
+  const longer = result([sample("01-03-2025"), sample("03-05-2026")]);
   assert.equal(
     compareAttendance(longer, names, "all", "auto", "period")!.unit,
     "quarter",
@@ -268,4 +269,38 @@ test("departure charts distinguish strict early and positive later values indepe
       assert.equal(report.groups[0].metrics[i].eligible, 3);
     }
   }
+});
+
+test("leave, duty and corrections are scoped, reversible and preserve source values", () => {
+  const original = consolidate([file([raw]), file([raw], "b")]);
+  const key = adjustmentKey(original[0]);
+  for (const reason of ["Official duty", "Full-day leave"]) {
+    const [r, other] = analyse(
+      original,
+      defaults,
+      new Map([[key, { reason }]]),
+    );
+    assert.equal(r.valid, false);
+    assert.equal(r.incomplete, false);
+    assert.deepEqual(r.tags, []);
+    assert.equal(other.valid, true);
+  }
+  const [half] = analyse(
+    original,
+    defaults,
+    new Map([[key, { reason: "Morning leave", waiveIn: true, stay: 15300 }]]),
+  );
+  assert.equal(half.minimum, 15300);
+  assert.equal(half.incomplete, false);
+  assert.deepEqual(half.tags, []);
+  const [fixed] = analyse(
+    original,
+    defaults,
+    new Map([
+      [key, { reason: "Time correction", departure: 60000, arrival: 30000 }],
+    ]),
+  );
+  assert.equal(fixed.earlyDeparture, true);
+  assert.equal(fixed.raw[9], raw[9]);
+  assert.equal(analyse(original, defaults)[0].earlyDeparture, false);
 });

@@ -153,15 +153,60 @@ export function consolidate(files: Source[]) {
   return [...exact.values()];
 }
 export const conditions = ["Late arrival", "Departure", "Short stay"];
-export function analyse(rows: ReturnType<typeof consolidate>, rules: Rules) {
-  return rows.map((r) => {
+
+export const reasons = [
+  "Full-day leave",
+  "Morning leave",
+  "Afternoon leave",
+  "Official duty",
+  "Partial duty",
+  "Time correction",
+] as const;
+export type Adjustment = {
+  reason: (typeof reasons)[number];
+  waiveIn: boolean;
+  waiveOut: boolean;
+  minimum?: number;
+  arrival?: number;
+  departure?: number;
+  stay?: number;
+};
+export function adjustmentKey(row: { identity: string; date: string }) {
+  return JSON.stringify([row.identity, row.date]);
+}
+export function analyse(
+  rows: ReturnType<typeof consolidate>,
+  rules: Rules,
+  edits = new Map<string, Adjustment>(),
+) {
+  return rows.map((original) => {
+    const edit = edits.get(adjustmentKey(original));
+    const excluded =
+      edit?.reason === "Full-day leave" || edit?.reason === "Official duty";
+    const waiveIn = excluded || !!edit?.waiveIn,
+      waiveOut = excluded || !!edit?.waiveOut;
+    const half =
+      edit?.reason === "Morning leave" || edit?.reason === "Afternoon leave";
+    const minimum =
+      edit?.minimum ?? (half ? Math.round(rules.stay / 2) : rules.stay);
+    const r = {
+      ...original,
+      arrival: waiveIn ? null : (edit?.arrival ?? original.arrival),
+      departure: waiveOut ? null : (edit?.departure ?? original.departure),
+      stay: excluded ? null : (edit?.stay ?? original.stay),
+      status: edit?.reason ?? original.status,
+    };
+
     const tags: string[] = [];
     const absent = /^absent$/i.test(r.status),
       holiday = /holiday|sat-sun|weekend/i.test(r.status);
     const valid = r.arrival !== null || r.departure !== null || r.stay !== null;
     const incomplete =
+      !excluded &&
       ((!absent && !holiday) || valid) &&
-      [r.arrival, r.departure, r.stay].includes(null);
+      ((!waiveIn && r.arrival === null) ||
+        (!waiveOut && r.departure === null) ||
+        r.stay === null);
     if (r.arrival !== null && r.arrival >= rules.arrival)
       tags.push(conditions[0]);
     if (
@@ -171,9 +216,13 @@ export function analyse(rows: ReturnType<typeof consolidate>, rules: Rules) {
         : r.departure > rules.departure)
     )
       tags.push(conditions[1]);
-    if (r.stay !== null && r.stay < rules.stay) tags.push(conditions[2]);
+    if (r.stay !== null && r.stay < minimum) tags.push(conditions[2]);
     return {
       ...r,
+      edit,
+      excluded,
+      minimum,
+      original,
       earlyDeparture: r.departure !== null && r.departure < rules.departure,
       laterDeparture: r.departure !== null && r.departure > rules.departure,
       tags,
@@ -183,7 +232,7 @@ export function analyse(rows: ReturnType<typeof consolidate>, rules: Rules) {
       incomplete,
       lateBy:
         r.arrival === null ? null : Math.max(0, r.arrival - rules.arrival),
-      shortfall: r.stay === null ? null : Math.max(0, rules.stay - r.stay),
+      shortfall: r.stay === null ? null : Math.max(0, minimum - r.stay),
     };
   });
 }
@@ -225,6 +274,13 @@ export function exportTable(rows: Row[], names: Map<string, string>) {
       "Conditions",
       "Validation",
       "Copies",
+      "Adjustment",
+      "Analysed in",
+      "Analysed out",
+      "Analysed stay",
+      "Required stay",
+      "Arrival waived",
+      "Departure waived",
     ],
     ...rows.map((r) => [
       r.employee,
@@ -237,6 +293,13 @@ export function exportTable(rows: Row[], names: Map<string, string>) {
         ...(r.incomplete ? ["Incomplete"] : []),
       ].join(", "),
       r.copies,
+      r.edit?.reason ?? "",
+      clock(r.arrival),
+      clock(r.departure),
+      clock(r.stay),
+      clock(r.excluded ? null : r.minimum),
+      r.excluded || r.edit?.waiveIn ? "Yes" : "No",
+      r.excluded || r.edit?.waiveOut ? "Yes" : "No",
     ]),
   ];
 }

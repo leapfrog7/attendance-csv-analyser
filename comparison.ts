@@ -63,9 +63,9 @@ export function compareAttendance(
       ? requested
       : sources.size === 1
         ? "week"
-        : span <= 6
+        : span <= 12
           ? "month"
-          : span <= 24
+          : span <= 36
             ? "quarter"
             : "year";
   const buckets = new Map<string, Row[]>();

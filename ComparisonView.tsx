@@ -1,12 +1,4 @@
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+import { Plot, tones } from "./Plot";
 import { ChartColumnIncreasing, LogOut, Clock3 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { compareAttendance } from "./comparison";
@@ -28,7 +20,7 @@ const periodNames = {
   quarter: "Quarterly",
   year: "Yearly",
 };
-const tones = ["#76699c", "#ba702a", "#56758d", "#267969"];
+
 const labels = [
   "Late arrivals",
   "Early departures",
@@ -46,8 +38,9 @@ export function Comparison({
   rules: Rules;
   select: (d: Drill) => void;
 }) {
-  const [range, setRange] = useState<Window>("all"),
-    [unit, setUnit] = useState<Unit | "auto">("auto"),
+  const [trend, setTrend] = useState(false);
+  const range: Window = "all";
+  const [unit, setUnit] = useState<Unit | "auto">("auto"),
     [split, setSplit] = useState<Split>("period");
   const dimension =
     (split === "file" && sources.size < 2) ||
@@ -62,8 +55,7 @@ export function Comparison({
 
   const data = report.groups.map((g) => ({
     ...g,
-    late: g.metrics[0].percent ?? 0,
-    early: g.metrics[1].percent ?? 0,
+
     counts: g.metrics.map((m) =>
       m.eligible ? m.matched + " / " + m.eligible : "—",
     ),
@@ -103,21 +95,13 @@ export function Comparison({
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <label className="field">
-            Range
-            <select
-              value={range}
-              onChange={(e) => setRange(e.target.value as Window)}
-            >
-              <option value="all">All imported dates</option>
-              <option value="1">Latest month</option>
-              {[3, 6, 12].map((n) => (
-                <option key={n} value={n}>
-                  Last {n} months
-                </option>
-              ))}
-            </select>
-          </label>
+          <button
+            hidden={dimension !== "period"}
+            className="btn self-end"
+            onClick={() => setTrend(!trend)}
+          >
+            {trend ? "Show columns" : "Show trend"}
+          </button>
           <label className="field">
             Compare by
             <select
@@ -159,112 +143,68 @@ export function Comparison({
           Early departures <small>&lt; {clock(rules.departure)}</small>
         </span>
       </div>
-      <div className="overflow-auto max-h-[30rem]">
-        <div style={{ height: Math.max(155, data.length * 60 + 38) }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={data}
-              layout="vertical"
-              barGap={5}
-              margin={{ top: 3, right: 3, left: 0, bottom: 0 }}
-            >
-              <CartesianGrid
-                horizontal={false}
-                stroke="#e1e6e7"
-                strokeDasharray="3 5"
-              />
-              <XAxis
-                type="number"
-                domain={[0, 100]}
-                ticks={[0, 25, 50, 75, 100]}
-                tickFormatter={(n) => n + "%"}
-                tick={{ fontSize: 11, fill: "#64748b" }}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                type="category"
-                dataKey="key"
-                width={128}
-                interval={0}
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 11, fill: "#334155" }}
-                tickFormatter={(key) => {
-                  const g = data.find((g) => g.key === key);
-                  return g
-                    ? dimension === "period" && report.unit === "week"
-                      ? g.label.replace(/,? \d{4}$/, "")
-                      : g.label.slice(0, 18)
-                    : "";
-                }}
-              />
-              <YAxis
-                yAxisId="counts"
-                orientation="right"
-                type="category"
-                dataKey="key"
-                width={52}
-                interval={0}
-                axisLine={false}
-                tickLine={false}
-                tick={({ x, y, index }) => (
-                  <g
-                    className="comparison-counts"
-                    transform={"translate(" + x + "," + y + ")"}
-                  >
-                    {[0, 1].map((i) => (
-                      <text
-                        key={i}
-                        x={0}
-                        y={i ? 12 : -5}
-                        fill={tones[i]}
-                        fontSize={11}
-                      >
-                        {data[index]?.counts[i]}
-                      </text>
-                    ))}
-                  </g>
-                )}
-              />
-              <Tooltip
-                cursor={{ fill: "#f6f8fa" }}
-                content={({ active, payload }) => {
-                  const g = payload?.[0]?.payload as
-                    (typeof data)[number] | undefined;
-                  return active && g ? (
-                    <div className="bg-white border border-slate-200 rounded p-3 text-xs shadow-sm">
-                      <strong>{g.label}</strong>
-                      {[0, 1].map((i) => (
-                        <p key={i}>
-                          {labels[i]} · {g.counts[i]}
-                        </p>
-                      ))}
-                    </div>
-                  ) : null;
-                }}
-              />
-              {(["late", "early"] as const).map((key, i) => (
-                <Bar
-                  key={key}
-                  dataKey={key}
-                  name={labels[i]}
-                  fill={tones[i]}
-                  background={{ fill: i === 0 ? "#f5f3f8" : "#faf5ef" }}
-                  barSize={12}
-                  radius={[0, 4, 4, 0]}
-                  isAnimationActive={false}
-                  cursor="pointer"
-                  onClick={(p) => open(p.payload, i)}
-                ></Bar>
-              ))}
-            </BarChart>
-          </ResponsiveContainer>
+
+      <div className="overflow-auto">
+        <div style={{ minWidth: data.length * 96 }}>
+          <Plot
+            label="Late arrival and early departure percentages by group"
+            click={(index, series) => open(data[index], series)}
+            option={{
+              grid: { left: 45, right: 18, top: 32, bottom: 48 },
+              xAxis: {
+                type: "category",
+                data: data.map((g) =>
+                  dimension === "period" && report.unit === "week"
+                    ? g.label.replace(/,? \d{4}$/, "")
+                    : g.label,
+                ),
+                axisLabel: {
+                  interval: 0,
+                  width: 90,
+                  overflow: "truncate",
+                  fontSize: 11,
+                },
+                axisLine: { show: false },
+                axisTick: { show: false },
+              },
+              yAxis: {
+                type: "value",
+                min: 0,
+                max: 100,
+                interval: 25,
+                axisLabel: { formatter: "{value}%" },
+                splitLine: { lineStyle: { color: "#edf0f4" } },
+              },
+              series: [0, 1].map((i) => ({
+                name: labels[i],
+                type: trend && dimension === "period" ? "line" : "bar",
+                barMaxWidth: 30,
+                barGap: "25%",
+                symbolSize: 8,
+                itemStyle: { color: tones[i], borderRadius: [5, 5, 0, 0] },
+                data: data.map((g) =>
+                  g.metrics[i].percent === null
+                    ? null
+                    : +g.metrics[i].percent!.toFixed(1),
+                ),
+                label: {
+                  show: true,
+                  position: trend && i === 1 ? "bottom" : "top",
+                  fontSize: 11,
+                  color: tones[i],
+                  formatter: ({ dataIndex }: { dataIndex: number }) =>
+                    data[dataIndex].counts[i],
+                },
+                tooltip: {
+                  valueFormatter: (n: number) => (n == null ? "—" : n + "%"),
+                },
+              })),
+            }}
+          />
         </div>
       </div>
-      <p className="text-xs text-slate-600">
-        Bar length shows the percentage. Labels show matching days / days with a
-        recorded time. A dash means no recorded time.
+      <p className="text-xs text-slate-500">
+        Labels show matching days / eligible days. Gaps indicate missing data.
       </p>
       <details className="mt-3 text-sm">
         <summary>Comparison data</summary>

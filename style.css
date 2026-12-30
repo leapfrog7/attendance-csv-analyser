@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @layer base {
   body {
+    font-family: "Inter Variable", sans-serif;
     @apply bg-slate-50 text-slate-800 antialiased;
   }
   h1,
@@ -9,7 +10,7 @@
     @apply font-semibold tracking-tight;
   }
   h2 {
-    @apply text-xl;
+    @apply text-lg;
   }
   h3 {
     @apply text-sm;
@@ -42,7 +43,7 @@
 }
 @layer components {
   .panel {
-    @apply rounded-md border border-slate-200 bg-white p-5;
+    @apply rounded-xl border border-slate-200 bg-white p-4 md:p-5;
   }
   .btn {
     @apply rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50;
@@ -71,9 +72,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .comparison-bar {
-    transition: width 180ms ease-out;
-  }
   .chart-enter {
     animation: reveal-chart 160ms ease-out;
   }
