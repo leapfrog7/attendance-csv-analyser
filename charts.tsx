@@ -58,16 +58,8 @@ export function Charts({
         <section className="panel">
           <h2 className="flex items-center gap-2">
             <CalendarDays size={18} className="text-slate-500" aria-hidden />
-            Arrival calendar
+            Attendance calendar
           </h2>
-          <p className="text-sm text-slate-600 mb-3">
-            Late at or after {clock(cutoff)} ·{" "}
-            {
-              Array.from(daily.values()).filter((rs) => arrivalDay(rs).late > 0)
-                .length
-            }{" "}
-            highlighted dates
-          </p>
           <label className="field">
             Calendar month
             <select value={month} onChange={(e) => setSelected(e.target.value)}>
@@ -87,13 +79,18 @@ export function Charts({
               const d = month + "-" + String(i + 1).padStart(2, "0"),
                 rs = daily.get(d) || [],
                 { late, recorded } = arrivalDay(rs),
+                early = rs.filter((r) => r.earlyDeparture).length,
+                out = rs.filter((r) => r.departure !== null).length,
                 description = !rs.length
                   ? "No record"
-                  : late
-                    ? late + " late of " + recorded + " recorded arrivals"
-                    : recorded
-                      ? "On time"
-                      : "No arrival time";
+                  : [
+                      recorded
+                        ? late + " late of " + recorded + " arrivals"
+                        : "No arrival time",
+                      out
+                        ? early + " early of " + out + " departures"
+                        : "No out time",
+                    ].join(" · ");
               return (
                 <button
                   key={d}
@@ -101,23 +98,38 @@ export function Charts({
                   title={d + " · " + description}
                   aria-label={d + " · " + description}
                   className={
-                    "p-1 rounded " +
-                    (late
-                      ? "bg-amber-100 text-amber-950 font-bold border-b-2 border-amber-600"
-                      : recorded
-                        ? "bg-slate-100"
-                        : "bg-white text-slate-500")
+                    "rounded border py-1 text-sm " +
+                    (late || early
+                      ? "bg-slate-50 border-slate-300 font-semibold"
+                      : "border-transparent text-slate-600 hover:bg-slate-50")
                   }
                   onClick={() => dateClick(d)}
                 >
                   {i + 1}
+                  <span
+                    aria-hidden
+                    className="h-2 flex items-center justify-center gap-1"
+                  >
+                    {!!late && (
+                      <i className="size-1.5 bg-[#76699c] rounded-full" />
+                    )}
+                    {!!early && (
+                      <i className="size-1.5 bg-[#ba702a] rotate-45" />
+                    )}
+                  </span>
                 </button>
               );
             })}
           </div>
           <p className="text-xs mt-2">
-            Underlined amber · late arrival &nbsp; Shaded · on time &nbsp;
-            Unshaded · no arrival time
+            <span className="inline-flex items-center gap-1.5 mr-4">
+              <i aria-hidden className="size-2 rounded-full bg-[#76699c]" />
+              Late arrival
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <i aria-hidden className="size-2 rotate-45 bg-[#ba702a]" />
+              Early departure
+            </span>
           </p>
         </section>
         <DailyTrend
@@ -279,7 +291,9 @@ function DailyTrend({
                         r={4.2}
                         fill={
                           flagged
-                            ? "#ba702a"
+                            ? field === "arrival"
+                              ? "#76699c"
+                              : "#ba702a"
                             : field === "departure" && value === limit
                               ? "#64748b"
                               : "#267969"
@@ -306,7 +320,7 @@ function DailyTrend({
             : "minimum stay"}{" "}
         {clock(limit)}.{" "}
         {field === "arrival"
-          ? "Amber dots show daily averages at or after the cutoff."
+          ? "Violet dots show daily averages at or after the cutoff."
           : field === "departure"
             ? "Amber shows early departures. Teal shows later departures."
             : "Amber dots show daily averages below the minimum."}

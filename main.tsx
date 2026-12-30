@@ -157,21 +157,27 @@ function App() {
   }[] = [
     { title: "Total records", test: () => true },
     { title: "Recorded attendance", test: (r) => r.valid, kind: "days" },
-    ...conditions.map((c, i) => ({
-      title:
-        i === 1
-          ? (rules.earlier ? "Departures before " : "Departures after ") +
-            clock(rules.departure)
-          : c,
-      test: (r: Row) => r.tags.includes(c),
-      kind: "days" as const,
-      den: true,
-    })),
     {
-      title:
-        (rules.earlier ? "Departures after " : "Departures before ") +
-        clock(rules.departure),
-      test: (r: Row) => (rules.earlier ? r.laterDeparture : r.earlyDeparture),
+      title: "Late arrivals",
+      test: (r) => r.tags.includes(conditions[0]),
+      kind: "days",
+      den: true,
+    },
+    {
+      title: "Early departures",
+      test: (r) => r.earlyDeparture,
+      kind: "days",
+      den: true,
+    },
+    {
+      title: "Short stay",
+      test: (r) => r.tags.includes(conditions[2]),
+      kind: "days",
+      den: true,
+    },
+    {
+      title: "Departures after " + clock(rules.departure),
+      test: (r) => r.laterDeparture,
       kind: "days",
       den: true,
     },
@@ -229,7 +235,7 @@ function App() {
   const p = Math.min(page, Math.max(0, Math.ceil(detail.length / 50) - 1)),
     summary = groups(base);
   const metric = (c: (typeof cards)[number]) => {
-    const early = c.title.startsWith("Departures before"),
+    const early = c.title === "Early departures",
       positive = c.title.startsWith("Departures after");
     const Icon = early
       ? LogOut
@@ -237,7 +243,7 @@ function App() {
         ? CircleCheck
         : c.title === "Recorded attendance"
           ? CalendarCheck2
-          : c.title === "Late arrival"
+          : c.title === "Late arrivals"
             ? Clock3
             : c.title === "Short stay"
               ? Timer
@@ -251,11 +257,13 @@ function App() {
         aria-pressed={f.card === c.title}
         className={
           "text-left rounded px-3 py-2 hover:bg-slate-50 " +
-          (early
-            ? "bg-amber-50 text-amber-950 "
-            : positive
-              ? "text-teal-800 "
-              : "") +
+          (c.title === "Late arrivals"
+            ? "bg-violet-50 text-violet-950 "
+            : early
+              ? "bg-amber-50 text-amber-950 "
+              : positive
+                ? "text-teal-800 "
+                : "") +
           (f.card === c.title ? "ring-2 ring-teal-700" : "")
         }
         onClick={() => showRecords({ card: f.card === c.title ? "" : c.title })}
@@ -583,15 +591,15 @@ function App() {
                   Percentages use {dayCount(base.filter((r) => r.valid))}{" "}
                   employee-days with recorded attendance in this selection.
                 </p>
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-                  {cards.slice(1, 6).map(metric)}
+                <div className="grid grid-cols-2 gap-3">
+                  {cards.slice(2, 4).map(metric)}
                 </div>
                 <details className="mt-3 border-t border-slate-200 pt-2">
                   <summary className="text-sm text-slate-600">
                     More statistics
                   </summary>
                   <div className="grid grid-cols-2 md:grid-cols-4">
-                    {[cards[0], ...cards.slice(6)].map(metric)}
+                    {[...cards.slice(0, 2), ...cards.slice(4)].map(metric)}
                   </div>
                 </details>
               </section>

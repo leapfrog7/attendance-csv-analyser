@@ -27,7 +27,7 @@ All automated test fixtures are synthetic. Keep real attendance CSV files outsid
 
 ## Dashboard views
 
-Overview shows the primary attendance measures, the arrival calendar, and a daily timing chart. The calendar highlights a date when any recorded arrival reaches the configured cutoff (10:00 AM by default). Departures and stay duration have independent measures. Switch Daily timing between arrival, out time and reported stay to compare daily averages with the active threshold. Choose a date, chart mark or metric to open its records. Additional statistics and settings expand on demand. Export tools are in Records.
+Overview shows the primary attendance measures, the attendance calendar, and a daily timing chart. The calendar marks late arrivals with a violet dot and early departures with an amber diamond. Dates can carry both markers. Departures and stay duration have independent measures. Switch Daily timing between arrival, out time and reported stay to compare daily averages with the active threshold. Choose a date, chart mark or metric to open its records. Additional statistics and settings expand on demand. Export tools are in Records.
 
 ### Comparing attendance
 
@@ -35,4 +35,4 @@ With one CSV, the comparison opens in Monday–Sunday weeks. With multiple files
 
 Range presets use the latest filtered record date as their endpoint. Last three months includes that month and its two preceding calendar months. Each bar shows the percentage and count of employee-days meeting a condition among those with the relevant field. A dash indicates missing coverage. Select a nonzero bar to inspect its records and use Overview to return to the comparison.
 
-The comparison opens on early departures. Switch to later departures, late arrivals or short stays to compare the same groups on a fixed scale. Recharts and Lucide are bundled with the application. The daily out-time plot uses amber below the cutoff, grey at the cutoff and teal above it.
+The overview shows late arrivals and early departures together. Each comparison group has two bars on the same percentage scale, labelled with matching and eligible employee-days. The exact data table includes both measures, short stays and later departures. Recharts and Lucide are bundled locally.
