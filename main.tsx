@@ -57,6 +57,11 @@ function App() {
     [busy, setBusy] = useState(false);
   const [scope, setScope] = useState("Filtered records"),
     [drag, setDrag] = useState(false);
+  const [view, setView] = useState<"overview" | "records">("overview");
+  const showRecords = (patch: Partial<typeof clean>) => {
+    change(patch);
+    setView("records");
+  };
   const input = useRef<HTMLInputElement>(null);
   const change = (patch: Partial<typeof clean>) => {
     setF((v) => ({ ...v, ...patch }));
@@ -185,6 +190,34 @@ function App() {
   });
   const p = Math.min(page, Math.max(0, Math.ceil(detail.length / 50) - 1)),
     summary = groups(base);
+  const metric = (c: (typeof cards)[number]) => {
+    const subset = base.filter(c.test),
+      n = c.kind === "days" ? dayCount(subset) : subset.length,
+      den = dayCount(base.filter((r) => r.valid));
+    return (
+      <button
+        key={c.title}
+        aria-pressed={f.card === c.title}
+        className={
+          "text-left rounded px-3 py-2 hover:bg-slate-50 " +
+          (f.card === c.title ? "ring-2 ring-teal-700" : "")
+        }
+        onClick={() => showRecords({ card: f.card === c.title ? "" : c.title })}
+      >
+        <span className="block text-xs text-slate-600">{c.title}</span>
+        <b className="text-xl tabular-nums">
+          {c.field
+            ? clock(n ? subset.reduce((a, r) => a + r[c.field!]!, 0) / n : null)
+            : n}
+        </b>
+        {c.den && (
+          <small className="ml-2">
+            {den ? Math.round((100 * n) / den) + "%" : "—"}
+          </small>
+        )}
+      </button>
+    );
+  };
   function exportNow() {
     const table =
       scope === "Monthly summary"
@@ -205,7 +238,7 @@ function App() {
   return (
     <>
       <header className="bg-slate-900 text-white">
-        <div className="max-w-[1500px] mx-auto flex items-center gap-3 px-6 py-5">
+        <div className="max-w-6xl mx-auto flex items-center gap-3 px-6 py-5">
           <span aria-hidden className="bg-teal-600 rounded p-2 text-xl">
             ▦
           </span>
@@ -215,15 +248,25 @@ function App() {
           </span>
         </div>
       </header>
-      <main className="max-w-[1500px] mx-auto p-4 md:p-6 space-y-5">
-        <section className="panel no-print">
+      <main className="max-w-6xl mx-auto p-4 md:p-6 space-y-5">
+        <details
+          key={files.length ? "loaded" : "empty"}
+          open={!files.length || files.some((s) => s.errors.length > 0)}
+          className="panel no-print"
+        >
+          <summary className="font-semibold">
+            {files.length
+              ? "Source files · " + files.length
+              : "Import attendance files"}
+          </summary>
           <div className="flex items-center justify-between mb-3">
-            <h2>Source files</h2>
             <button
-              className="btn"
+              className="btn ml-auto"
+              hidden={!files.length}
               disabled={!files.length || busy}
               onClick={() => {
                 setFiles([]);
+                setView("overview");
                 setF(clean);
                 setNote("");
                 setPage(0);
@@ -324,447 +367,493 @@ function App() {
               </div>
             );
           })}
-        </section>
-        <section className="panel">
-          <h2>Analysis thresholds</h2>
-          <div className="mt-3 flex flex-wrap gap-4 items-end">
-            {(["arrival", "departure", "stay"] as const).map((k, i) => (
-              <label key={k} className="field">
-                {
-                  [
-                    "Late at or after",
-                    "Departure threshold",
-                    "Minimum stay (HH:mm:ss)",
-                  ][i]
-                }
-                <input
-                  key={k}
-                  type={k === "stay" ? "text" : "time"}
-                  step="1"
-                  defaultValue={clock(rules[k])}
-                  onBlur={(e) => {
-                    const n = seconds(e.target.value, k === "stay");
-                    if (n === null) e.target.value = clock(rules[k]);
-                    else setRules((v) => ({ ...v, [k]: n }));
-                    change({ card: "" });
-                  }}
-                />
-              </label>
-            ))}
-            <label className="field">
-              Match departures
-              <select
-                value={rules.earlier ? "before" : "after"}
-                onChange={(e) => {
-                  setRules((v) => ({
-                    ...v,
-                    earlier: e.target.value === "before",
-                  }));
-                  change({ card: "" });
-                }}
-              >
-                <option value="after">Later than</option>
-                <option value="before">Earlier than</option>
-              </select>
-            </label>
-          </div>
-        </section>
-        <section className="panel no-print">
-          <div className="flex justify-between">
-            <h2>Filters</h2>
-            <button className="btn" onClick={() => change(clean)}>
-              Reset filters
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-3 my-3">
-            {(
-              [
-                [
-                  "employee",
-                  "Employee",
-                  [
-                    ...new Map(
-                      rows.map((r) => [r.identity, r.employee]),
-                    ).entries(),
-                  ],
-                ],
-                ["file", "Source file", files.map((s) => [s.id, s.name])],
-                [
-                  "month",
-                  "Month",
-                  [
-                    ...new Set(
-                      rows.map((r) => r.date.slice(0, 7)).filter(Boolean),
-                    ),
-                  ]
-                    .sort()
-                    .map((s) => [s, s]),
-                ],
-                [
-                  "status",
-                  "Status",
-                  [...new Set(rows.map((r) => r.status).filter(Boolean))].map(
-                    (s) => [s, s],
-                  ),
-                ],
-              ] as [
-                keyof Pick<typeof f, "employee" | "file" | "month" | "status">,
-                string,
-                string[][],
-              ][]
-            ).map(([k, title, options]) => (
-              <label key={k} className="field">
-                {title}
-                <select
-                  value={f[k]}
-                  onChange={(e) => change({ [k]: e.target.value })}
-                >
-                  <option value="">All</option>
-                  {options.map(([v, t]) => (
-                    <option value={v} key={v}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            {(["from", "to"] as const).map((k) => (
-              <label key={k} className="field capitalize">
-                {k}
-                <input
-                  type="date"
-                  value={f[k]}
-                  onChange={(e) => change({ [k]: e.target.value })}
-                />
-              </label>
-            ))}
-            <label className="field">
-              Search
-              <input
-                value={f.search}
-                placeholder="Search records"
-                onChange={(e) => change({ search: e.target.value })}
-              />
-            </label>
-          </div>
-          <div className="flex gap-4 flex-wrap items-center text-sm">
-            <select
-              aria-label="Combine conditions"
-              value={f.all ? "all" : "any"}
-              onChange={(e) => change({ all: e.target.value === "all" })}
-            >
-              <option value="any">Match any selected</option>
-              <option value="all">Match all selected</option>
-            </select>
-            {conditions.map((c) => (
-              <label key={c}>
-                <input
-                  type="checkbox"
-                  checked={f.selected.includes(c)}
-                  onChange={(e) =>
-                    change({
-                      selected: e.target.checked
-                        ? [...f.selected, c]
-                        : f.selected.filter((v) => v !== c),
-                    })
-                  }
-                />{" "}
-                {c}
-              </label>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h2>Attendance overview</h2>
-          <p className="text-sm text-slate-600 mb-3">
-            Percentages use {dayCount(base.filter((r) => r.valid))}{" "}
-            employee-days with recorded attendance in this selection.
-          </p>
-          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-2">
-            {cards.map((c) => {
-              const subset = base.filter(c.test),
-                n = c.kind === "days" ? dayCount(subset) : subset.length,
-                den = dayCount(base.filter((r) => r.valid));
-              return (
-                <button
-                  key={c.title}
-                  aria-pressed={f.card === c.title}
-                  className={
-                    "panel text-left !p-3 hover:border-teal-600 " +
-                    (f.card === c.title ? "ring-2 ring-teal-700" : "")
-                  }
-                  onClick={() =>
-                    change({ card: f.card === c.title ? "" : c.title })
-                  }
-                >
-                  <span className="block text-xs text-slate-600">
-                    {c.title}
-                  </span>
-                  <b className="text-xl tabular-nums">
-                    {c.field
-                      ? clock(
-                          n
-                            ? subset.reduce((a, r) => a + r[c.field!]!, 0) / n
-                            : null,
-                        )
-                      : n}
-                  </b>
-                  {c.den && (
-                    <small className="ml-2">
-                      {den ? Math.round((100 * n) / den) + "%" : "—"}
-                    </small>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-        {base.length > 0 && (
+        </details>
+        {files.length > 0 && (
           <>
-            <section className="panel">
-              <h2>Employee and month summary</h2>
-              <div className="overflow-auto">
-                <table className="text-sm">
-                  <thead>
-                    <tr>
-                      {summaryHeader.map((h) => (
-                        <th key={h}>{h}</th>
+            <nav
+              aria-label="Analysis views"
+              className="flex border-b border-slate-300 gap-6"
+            >
+              {(["overview", "records"] as const).map((v) => (
+                <button
+                  key={v}
+                  aria-pressed={view === v}
+                  className={
+                    "py-2 text-sm font-semibold border-b-2 " +
+                    (view === v
+                      ? "border-teal-700 text-teal-900"
+                      : "border-transparent text-slate-500")
+                  }
+                  onClick={() => setView(v)}
+                >
+                  {v === "overview"
+                    ? "Overview"
+                    : "Records (" + detail.length + ")"}
+                </button>
+              ))}
+            </nav>{" "}
+            <details className="panel no-print">
+              <summary className="font-semibold">
+                Filters{" "}
+                {Object.entries(f).some(
+                  ([k, v]) =>
+                    k !== "all" && (Array.isArray(v) ? v.length : !!v),
+                )
+                  ? "· active"
+                  : ""}
+              </summary>
+              <div className="flex justify-between">
+                <button className="btn" onClick={() => change(clean)}>
+                  Reset filters
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-3 my-3">
+                {(
+                  [
+                    [
+                      "employee",
+                      "Employee",
+                      [
+                        ...new Map(
+                          rows.map((r) => [r.identity, r.employee]),
+                        ).entries(),
+                      ],
+                    ],
+                    ["file", "Source file", files.map((s) => [s.id, s.name])],
+                    [
+                      "month",
+                      "Month",
+                      [
+                        ...new Set(
+                          rows.map((r) => r.date.slice(0, 7)).filter(Boolean),
+                        ),
+                      ]
+                        .sort()
+                        .map((s) => [s, s]),
+                    ],
+                    [
+                      "status",
+                      "Status",
+                      [
+                        ...new Set(rows.map((r) => r.status).filter(Boolean)),
+                      ].map((s) => [s, s]),
+                    ],
+                  ] as [
+                    keyof Pick<
+                      typeof f,
+                      "employee" | "file" | "month" | "status"
+                    >,
+                    string,
+                    string[][],
+                  ][]
+                ).map(([k, title, options]) => (
+                  <label key={k} className="field">
+                    {title}
+                    <select
+                      value={f[k]}
+                      onChange={(e) => change({ [k]: e.target.value })}
+                    >
+                      <option value="">All</option>
+                      {options.map(([v, t]) => (
+                        <option value={v} key={v}>
+                          {t}
+                        </option>
                       ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.map((line, i) => (
-                      <tr key={i}>
-                        {line.map((v, j) => (
-                          <td key={j}>{v}</td>
+                    </select>
+                  </label>
+                ))}
+                {(["from", "to"] as const).map((k) => (
+                  <label key={k} className="field capitalize">
+                    {k}
+                    <input
+                      type="date"
+                      value={f[k]}
+                      onChange={(e) => change({ [k]: e.target.value })}
+                    />
+                  </label>
+                ))}
+                <label className="field">
+                  Search
+                  <input
+                    value={f.search}
+                    placeholder="Search records"
+                    onChange={(e) => change({ search: e.target.value })}
+                  />
+                </label>
+              </div>
+              <div className="flex gap-4 flex-wrap items-center text-sm">
+                <select
+                  aria-label="Combine conditions"
+                  value={f.all ? "all" : "any"}
+                  onChange={(e) => change({ all: e.target.value === "all" })}
+                >
+                  <option value="any">Match any selected</option>
+                  <option value="all">Match all selected</option>
+                </select>
+                {conditions.map((c) => (
+                  <label key={c}>
+                    <input
+                      type="checkbox"
+                      checked={f.selected.includes(c)}
+                      onChange={(e) =>
+                        change({
+                          selected: e.target.checked
+                            ? [...f.selected, c]
+                            : f.selected.filter((v) => v !== c),
+                        })
+                      }
+                    />{" "}
+                    {c}
+                  </label>
+                ))}
+              </div>
+            </details>
+            <div
+              className={
+                (view === "overview" ? "" : "hidden print:block ") + "space-y-4"
+              }
+            >
+              {" "}
+              <section className="panel">
+                <h2>Attendance overview</h2>
+                <p className="text-sm text-slate-600 mb-3">
+                  Percentages use {dayCount(base.filter((r) => r.valid))}{" "}
+                  employee-days with recorded attendance in this selection.
+                </p>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  {cards.slice(1, 5).map(metric)}
+                </div>
+                <details className="mt-3 border-t border-slate-200 pt-2">
+                  <summary className="text-sm text-slate-600">
+                    More statistics
+                  </summary>
+                  <div className="grid grid-cols-2 md:grid-cols-4">
+                    {[cards[0], ...cards.slice(5)].map(metric)}
+                  </div>
+                </details>
+              </section>
+              {base.length > 0 && (
+                <>
+                  <Charts
+                    rows={base}
+                    minimum={rules.stay}
+                    cutoff={rules.arrival}
+                    select={showRecords}
+                  />
+                  <details className="panel">
+                    <summary className="font-semibold">
+                      Employee and month summary
+                    </summary>
+                    <div className="overflow-auto">
+                      <table className="text-sm">
+                        <thead>
+                          <tr>
+                            {summaryHeader.map((h) => (
+                              <th key={h}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {summary.map((line, i) => (
+                            <tr key={i}>
+                              {line.map((v, j) => (
+                                <td key={j}>{v}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+                </>
+              )}
+              <details className="panel">
+                <summary className="font-semibold">Analysis thresholds</summary>
+
+                <div className="mt-3 flex flex-wrap gap-4 items-end">
+                  {(["arrival", "departure", "stay"] as const).map((k, i) => (
+                    <label key={k} className="field">
+                      {
+                        [
+                          "Late at or after",
+                          "Departure threshold",
+                          "Minimum stay (HH:mm:ss)",
+                        ][i]
+                      }
+                      <input
+                        key={k}
+                        type={k === "stay" ? "text" : "time"}
+                        step="1"
+                        defaultValue={clock(rules[k])}
+                        onBlur={(e) => {
+                          const n = seconds(e.target.value, k === "stay");
+                          if (n === null) e.target.value = clock(rules[k]);
+                          else setRules((v) => ({ ...v, [k]: n }));
+                          change({ card: "" });
+                        }}
+                      />
+                    </label>
+                  ))}
+                  <label className="field">
+                    Match departures
+                    <select
+                      value={rules.earlier ? "before" : "after"}
+                      onChange={(e) => {
+                        setRules((v) => ({
+                          ...v,
+                          earlier: e.target.value === "before",
+                        }));
+                        change({ card: "" });
+                      }}
+                    >
+                      <option value="after">Later than</option>
+                      <option value="before">Earlier than</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
+            </div>
+            <div
+              className={
+                (view === "records" ? "" : "hidden ") + "space-y-4 no-print"
+              }
+            >
+              {" "}
+              <section className="panel no-print">
+                <div className="flex flex-wrap gap-3 items-center">
+                  <h2>Attendance records</h2>
+                  <span>
+                    {detail.length} records {f.card ? " · " + f.card : ""}{" "}
+                    {f.from && f.from === f.to ? " · " + f.from : ""}
+                  </span>
+                  {(f.card || f.from || f.selected.length > 0) && (
+                    <button className="btn" onClick={() => change(clean)}>
+                      Show all records
+                    </button>
+                  )}
+                  <select
+                    aria-label="Sort by"
+                    className="ml-auto"
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value)}
+                  >
+                    {[
+                      "date",
+                      "employee",
+                      "arrival",
+                      "departure",
+                      "stay",
+                      "status",
+                    ].map((s) => (
+                      <option key={s} value={s}>
+                        Sort by {s}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="btn" onClick={() => setDesc(!desc)}>
+                    {desc ? "Descending" : "Ascending"}
+                  </button>
+                </div>
+                <div className="overflow-auto mt-3">
+                  <table className="text-sm">
+                    <thead>
+                      <tr>
+                        {[
+                          "Sl. no.",
+                          "Employee / source",
+                          "Date",
+                          "Day",
+                          "In time",
+                          "Out time",
+                          "Stay",
+                          "Late by",
+                          "Shortfall",
+                          "Status",
+                          "Matched conditions",
+                        ].map((h) => (
+                          <th key={h}>{h}</th>
                         ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-            <Charts rows={base} minimum={rules.stay} select={change} />
+                    </thead>
+                    <tbody>
+                      {detail.slice(p * 50, p * 50 + 50).map((r, i) => (
+                        <React.Fragment
+                          key={JSON.stringify([r.sources[0], r.ordinal])}
+                        >
+                          <tr>
+                            <td>{r.raw[0]}</td>
+                            <td>{r.employee}</td>
+                            <td>{r.raw[1]}</td>
+                            <td>{r.weekday}</td>
+                            {[
+                              r.arrival,
+                              r.departure,
+                              r.stay,
+                              r.lateBy,
+                              r.shortfall,
+                            ].map((n, j) => (
+                              <td className="tabular-nums" key={j}>
+                                {clock(n)}
+                              </td>
+                            ))}
+                            <td>{r.status}</td>
+                            <td className="space-x-1">
+                              {r.tags.map((t) => (
+                                <span
+                                  key={t}
+                                  className={
+                                    "chip " + colors[conditions.indexOf(t)]
+                                  }
+                                >
+                                  {t}
+                                </span>
+                              ))}
+                              {[
+                                ...(r.conflict ? ["Conflict"] : []),
+                                ...(r.copies > 1 ? [r.copies + " copies"] : []),
+                                ...(r.incomplete ? ["Incomplete"] : []),
+                                ...r.issues,
+                              ].map((t) => (
+                                <span key={t} className="chip bg-slate-100">
+                                  {t}
+                                </span>
+                              ))}
+                            </td>
+                          </tr>
+                          <tr>
+                            <td colSpan={11} className="!py-0">
+                              <details>
+                                <summary className="text-xs text-teal-800 py-1">
+                                  Original fields · record {p * 50 + i + 1}
+                                </summary>
+                                <p>
+                                  {r.sources
+                                    .map((s) => names.get(s))
+                                    .join(", ")}
+                                </p>
+                                <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 py-2 whitespace-normal">
+                                  {columns.map((h, j) => (
+                                    <div key={h}>
+                                      <dt className="text-xs text-slate-500">
+                                        {h}
+                                      </dt>
+                                      <dd>{r.raw[j] || "—"}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              </details>
+                            </td>
+                          </tr>
+                        </React.Fragment>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!detail.length && (
+                  <p className="p-4 text-sm">
+                    {files.length
+                      ? "No records match this selection."
+                      : "Import a CSV to see attendance records."}
+                  </p>
+                )}
+                <div className="flex items-center gap-3 mt-3">
+                  <button
+                    className="btn"
+                    disabled={!p}
+                    onClick={() => setPage(p - 1)}
+                  >
+                    Previous
+                  </button>
+                  <span>
+                    Page {p + 1} of {Math.max(1, Math.ceil(detail.length / 50))}
+                  </span>
+                  <button
+                    className="btn"
+                    disabled={(p + 1) * 50 >= detail.length}
+                    onClick={() => setPage(p + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              </section>
+              <section className="panel no-print flex flex-wrap gap-3 items-center">
+                <h2>Export</h2>
+                <select
+                  aria-label="Export scope"
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value)}
+                >
+                  {[
+                    "Filtered records",
+                    "All records",
+                    "Monthly summary",
+                    ...conditions,
+                  ].map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+                <button
+                  className="primary"
+                  disabled={!rows.length}
+                  onClick={exportNow}
+                >
+                  Download CSV
+                </button>
+                <button
+                  className="btn"
+                  disabled={!detail.length}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        serialize(
+                          [
+                            [
+                              "Sl. no.",
+                              "Employee / source",
+                              "Date",
+                              "Day",
+                              "In time",
+                              "Out time",
+                              "Stay",
+                              "Late by",
+                              "Shortfall",
+                              "Status",
+                              "Matched conditions",
+                            ],
+                            ...detail.map((r) => [
+                              r.raw[0],
+                              r.employee,
+                              r.raw[1],
+                              r.weekday,
+                              ...[
+                                r.arrival,
+                                r.departure,
+                                r.stay,
+                                r.lateBy,
+                                r.shortfall,
+                              ].map(clock),
+                              r.status,
+                              r.tags.join(", "),
+                            ]),
+                          ],
+                          "\t",
+                        ),
+                      );
+                      setNote("Filtered records copied.");
+                    } catch {
+                      setNote("Clipboard unavailable. Use Download CSV.");
+                    }
+                  }}
+                >
+                  Copy filtered table
+                </button>
+                <button className="btn" onClick={() => window.print()}>
+                  Print summary
+                </button>
+              </section>
+            </div>
           </>
         )}
-        <section className="panel no-print">
-          <div className="flex flex-wrap gap-3 items-center">
-            <h2>Attendance records</h2>
-            <span>
-              {detail.length} {f.card ? " · " + f.card : ""}
-            </span>
-            <select
-              aria-label="Sort by"
-              className="ml-auto"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-            >
-              {[
-                "date",
-                "employee",
-                "arrival",
-                "departure",
-                "stay",
-                "status",
-              ].map((s) => (
-                <option key={s} value={s}>
-                  Sort by {s}
-                </option>
-              ))}
-            </select>
-            <button className="btn" onClick={() => setDesc(!desc)}>
-              {desc ? "Descending" : "Ascending"}
-            </button>
-          </div>
-          <div className="overflow-auto mt-3">
-            <table className="text-sm">
-              <thead>
-                <tr>
-                  {[
-                    "Sl. no.",
-                    "Employee / source",
-                    "Date",
-                    "Day",
-                    "In time",
-                    "Out time",
-                    "Stay",
-                    "Late by",
-                    "Shortfall",
-                    "Status",
-                    "Matched conditions",
-                  ].map((h) => (
-                    <th key={h}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {detail.slice(p * 50, p * 50 + 50).map((r, i) => (
-                  <React.Fragment
-                    key={JSON.stringify([r.sources[0], r.ordinal])}
-                  >
-                    <tr>
-                      <td>{r.raw[0]}</td>
-                      <td>{r.employee}</td>
-                      <td>{r.raw[1]}</td>
-                      <td>{r.weekday}</td>
-                      {[
-                        r.arrival,
-                        r.departure,
-                        r.stay,
-                        r.lateBy,
-                        r.shortfall,
-                      ].map((n, j) => (
-                        <td className="tabular-nums" key={j}>
-                          {clock(n)}
-                        </td>
-                      ))}
-                      <td>{r.status}</td>
-                      <td className="space-x-1">
-                        {r.tags.map((t) => (
-                          <span
-                            key={t}
-                            className={"chip " + colors[conditions.indexOf(t)]}
-                          >
-                            {t}
-                          </span>
-                        ))}
-                        {[
-                          ...(r.conflict ? ["Conflict"] : []),
-                          ...(r.copies > 1 ? [r.copies + " copies"] : []),
-                          ...(r.incomplete ? ["Incomplete"] : []),
-                          ...r.issues,
-                        ].map((t) => (
-                          <span key={t} className="chip bg-slate-100">
-                            {t}
-                          </span>
-                        ))}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td colSpan={11} className="!py-0">
-                        <details>
-                          <summary className="text-xs text-teal-800 py-1">
-                            Original fields · record {p * 50 + i + 1}
-                          </summary>
-                          <p>{r.sources.map((s) => names.get(s)).join(", ")}</p>
-                          <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 py-2 whitespace-normal">
-                            {columns.map((h, j) => (
-                              <div key={h}>
-                                <dt className="text-xs text-slate-500">{h}</dt>
-                                <dd>{r.raw[j] || "—"}</dd>
-                              </div>
-                            ))}
-                          </dl>
-                        </details>
-                      </td>
-                    </tr>
-                  </React.Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!detail.length && (
-            <p className="p-4 text-sm">
-              {files.length
-                ? "No records match this selection."
-                : "Import a CSV to see attendance records."}
-            </p>
-          )}
-          <div className="flex items-center gap-3 mt-3">
-            <button
-              className="btn"
-              disabled={!p}
-              onClick={() => setPage(p - 1)}
-            >
-              Previous
-            </button>
-            <span>
-              Page {p + 1} of {Math.max(1, Math.ceil(detail.length / 50))}
-            </span>
-            <button
-              className="btn"
-              disabled={(p + 1) * 50 >= detail.length}
-              onClick={() => setPage(p + 1)}
-            >
-              Next
-            </button>
-          </div>
-        </section>
-        <section className="panel no-print flex flex-wrap gap-3 items-center">
-          <h2>Export</h2>
-          <select
-            aria-label="Export scope"
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-          >
-            {[
-              "Filtered records",
-              "All records",
-              "Monthly summary",
-              ...conditions,
-            ].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-          <button
-            className="primary"
-            disabled={!rows.length}
-            onClick={exportNow}
-          >
-            Download CSV
-          </button>
-          <button
-            className="btn"
-            disabled={!detail.length}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(
-                  serialize(
-                    [
-                      [
-                        "Sl. no.",
-                        "Employee / source",
-                        "Date",
-                        "Day",
-                        "In time",
-                        "Out time",
-                        "Stay",
-                        "Late by",
-                        "Shortfall",
-                        "Status",
-                        "Matched conditions",
-                      ],
-                      ...detail.map((r) => [
-                        r.raw[0],
-                        r.employee,
-                        r.raw[1],
-                        r.weekday,
-                        ...[
-                          r.arrival,
-                          r.departure,
-                          r.stay,
-                          r.lateBy,
-                          r.shortfall,
-                        ].map(clock),
-                        r.status,
-                        r.tags.join(", "),
-                      ]),
-                    ],
-                    "\t",
-                  ),
-                );
-                setNote("Filtered records copied.");
-              } catch {
-                setNote("Clipboard unavailable. Use Download CSV.");
-              }
-            }}
-          >
-            Copy filtered table
-          </button>
-          <button className="btn" onClick={() => window.print()}>
-            Print summary
-          </button>
-        </section>
         <p role="status">{note}</p>
       </main>
     </>

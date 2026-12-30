@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   analyse,
+  arrivalDay,
   columns,
   consolidate,
   defaults,
@@ -117,4 +118,25 @@ test("several thousand records remain independent across files", () => {
     id: String(i),
   }));
   assert.equal(analyse(consolidate(files), defaults).length, 6000);
+});
+
+test("calendar highlights only arrivals reaching the configured cutoff", () => {
+  const early = [...raw],
+    missing = [...raw];
+  early[8] = "01-12-2026 09:59:59";
+  early[9] = "01-12-2026 18:00:00";
+  early[14] = "07:00:00";
+  missing[8] = "-";
+  assert.deepEqual(arrivalDay(result([early, missing])), {
+    late: 0,
+    recorded: 1,
+  });
+  assert.deepEqual(arrivalDay(result([early, raw])), { late: 1, recorded: 2 });
+  assert.deepEqual(arrivalDay(result([missing])), { late: 0, recorded: 0 });
+  assert.deepEqual(
+    arrivalDay(
+      analyse(consolidate([file([raw])]), { ...defaults, arrival: 36001 }),
+    ),
+    { late: 0, recorded: 1 },
+  );
 });

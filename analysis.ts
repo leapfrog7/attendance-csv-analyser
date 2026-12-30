@@ -249,3 +249,9 @@ export function serialize(table: (string | number)[][], delimiter = ",") {
     { delimiter, newline: "\r\n" },
   );
 }
+
+export function arrivalDay(rows: Row[]) {
+  const late = rows.filter((r) => r.tags.includes(conditions[0])).length;
+  const recorded = rows.filter((r) => r.arrival !== null).length;
+  return { late, recorded };
+}

@@ -24,3 +24,7 @@ Open the local URL printed by Vite. Use `npm test` for analysis tests, `npm run 
 - Export the full dataset, filtered rows, a condition across all records, or the employee/month summary for the current filter selection. Print summary opens the browser print dialog, including Save as PDF. Spreadsheet-facing exports neutralise formula prefixes.
 
 All automated test fixtures are synthetic. Keep real attendance CSV files outside the repository.
+
+## Dashboard views
+
+Overview shows the four primary measures, the arrival calendar, and a daily timing chart. The calendar highlights a date when any recorded arrival reaches the configured cutoff (10:00 AM by default). Departures and stay duration have independent measures. Switch Daily timing between arrival and reported stay to compare daily averages with the active threshold. Choose a date, chart mark or metric to open its records. Additional statistics, comparisons and settings expand on demand. Export tools are in Records.
