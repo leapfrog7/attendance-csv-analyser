@@ -1,0 +1,26 @@
+# Attendance CSV Analyser
+
+A desktop-first React and TypeScript application for reviewing attendance portal exports locally. Import one or more 16-column CSV files, with or without a header. Files, labels and settings live in tab memory. Reload the page or select **Clear data** to discard imported records.
+
+## Run locally
+
+Use Node.js 24 and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. Use `npm test` for analysis tests, `npm run build` for type checking and a production bundle, and `npm run preview` to inspect the bundle. The contents of `dist/` can be served by a static web host. The production bundle includes all runtime assets locally.
+
+## Reading the analysis
+
+- Give files the same employee label to consolidate overlapping months. Labels ignore case and surrounding spaces. Unlabelled files each form a separate identity.
+- Identical attendance fields within one identity are counted once. The export serial number is excluded from that comparison. Repeated records show a copy count and source files. Differing records for the same employee and date stay visible with a conflict flag.
+- The defaults flag arrival at or after 10:00:00, departure later than 17:30:00, and reported stay below 08:30:00. Threshold controls apply when you leave the field. The overview also shows departures before the threshold.
+- Day counts use distinct employee and date pairs. A day with any valid arrival, departure or stay enters the attendance denominator. Each condition uses its own available field. Conflicting records can contribute different conditions on the same day. Averages use available values across consolidated records.
+- Reported stay takes precedence. A difference greater than 60 seconds from the timestamp interval raises a discrepancy. The analysis uses calendar and clock fields directly across midnight, independent of the browser timezone.
+- Source notices identify rejected row widths and invalid fields. Expand a table record to inspect the source values. Select overview cards, charts or dates to narrow the table.
+- Export the full dataset, filtered rows, a condition across all records, or the employee/month summary for the current filter selection. Print summary opens the browser print dialog, including Save as PDF. Spreadsheet-facing exports neutralise formula prefixes.
+
+All automated test fixtures are synthetic. Keep real attendance CSV files outside the repository.
